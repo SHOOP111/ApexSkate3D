@@ -79,14 +79,14 @@ TEST(SpatialBVHTest, MultiContactSphereQueryResolvesCorner) {
     bvh.addTriangle({-5, 0, 0}, {5, 5, 0}, {-5, 5, 0}, 0);
     bvh.build();
 
-    std::vector<SphereHit> contacts;
-    bvh.querySphereMulti({0.25f, 1.5f, 0.25f}, 0.5f, contacts, 8);
-    EXPECT_GE(contacts.size(), 2u);
+    SphereHit contacts[8];
+    int count = bvh.querySphereMulti({0.25f, 1.5f, 0.25f}, 0.5f, contacts, 8);
+    EXPECT_GE(count, 2);
 
     bool hasX = false, hasZ = false;
-    for (const auto& c : contacts) {
-        if (std::abs(c.normal.x) > 0.9f) hasX = true;
-        if (std::abs(c.normal.z) > 0.9f) hasZ = true;
+    for (int i = 0; i < count; ++i) {
+        if (std::abs(contacts[i].normal.x) > 0.9f) hasX = true;
+        if (std::abs(contacts[i].normal.z) > 0.9f) hasZ = true;
     }
     EXPECT_TRUE(hasX);
     EXPECT_TRUE(hasZ);

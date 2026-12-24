@@ -41,9 +41,9 @@ TEST(MeshBuilderTest, SkateDeckAndBowlGeometryValidity) {
     EXPECT_GT(rail.vertices.size(), 50u);
     EXPECT_GT(rail.indices.size(), 100u);
 
-    MeshData volcano = MeshBuilder::createVolcano(4.0f, 1.5f, 2.0f, 16);
-    EXPECT_GT(volcano.vertices.size(), 30u);
-    EXPECT_GT(volcano.indices.size(), 90u);
+    MeshData volcano = MeshBuilder::createVolcano(8.0f, 8.0f, 2.5f, 2.5f, 2.0f);
+    EXPECT_GT(volcano.vertices.size(), 16u);
+    EXPECT_GT(volcano.indices.size(), 24u);
 
     MeshData diamond = MeshBuilder::createDiamond(0.45f, 0.85f);
     EXPECT_GT(diamond.vertices.size(), 16u);
