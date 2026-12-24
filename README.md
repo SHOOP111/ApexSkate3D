@@ -1,73 +1,60 @@
-# APEX SKATE 3D — Sunset Bay Metropolis
+# AFTERLIGHT
 
-An advanced, open-world **3D Skateboarding Game & PBR Graphics Engine** written in modern **C++20** with **OpenGL 4.1 Core**, real-time **Physically Based Rendering (PBR)**, **3-Cascade Shadow Maps**, **Atmospheric Sky Scattering**, **SSAO**, **5-Mip HDR Bloom**, **ACES Filmic Tone Mapping**, **Spatial BVH 3D Physics**, **Procedural Spatial Audio**, **Instant 30s Highlight Replay**, and **6 Seamless Skate Districts**.
+[Download Afterlight for 64-bit Windows](https://github.com/SHOOP111/ApexSkate3D/raw/refs/heads/afterlight-win64-v1/Afterlight-Windows.zip) · 4.04 MiB
 
----
+Extract the ZIP and start **Afterlight.exe**. This standalone build is kept on its own branch. It does not require the project on the default branch.
 
-## Key Features
+SHA-256 `eddb0239bc2716aae9e10204625de2f75e883b8cd6b821d517911ff84563fa5d`
 
-### Next-Gen 3D PBR Visuals
-- **Cook-Torrance Microfacet PBR Pipeline**: GGX normal distribution, Smith geometry shadowing, Schlick Fresnel, normal mapping, packed ORM (AO / Roughness / Metallic / Emissive) maps, and wet-asphalt reflection roughness modulation.
-- **Procedural High-Resolution PBR Material Synthesizer**: 18+ procedural textures generated at startup (plaza concrete, troweled bowl concrete, wet asphalt with puddles, brushed galvanized steel, marble plaza tiles, birch plywood, brick, corrugated shipping containers, glass skyscrapers, neon signage, grip tape, and 6 custom skateboard deck graphics).
-- **3-Cascade Directional Shadow Maps (CSM)** with 2048x2048 depth array, texel-snapped cascades, and interleaved-gradient-noise rotated 9-tap Poisson-disk PCF soft shadows.
-- **Dynamic Procedural Atmospheric Sky**: Real-time Rayleigh/Mie scattering, animated FBM clouds, shimmering distant ocean horizon, golden hour sunsets, starry nights, and dynamic streetlamps & stadium floodlights (up to 16 active dynamic point lights).
-- **Multi-Pass HDR Post-Processing & Optimizations**: Half-res jittered SSAO, 5-mip Dual-Kawase HDR Bloom, speed-reactive chromatic aberration & vignette, ACES filmic tone mapping, directional LDR FXAA, per-district AABB frustum culling, draw-call batch sorting, and anisotropic filtering.
-- **GPU-Instanced HDR Particle System**: Split alpha-blended (smoke/dust) and additive HDR (metallic grind sparks & trick bursts) passes with GPU buffer orphaning.
 
-### Sunset Bay Metropolis — 6 Seamless Open-World Districts (600m x 600m)
-1. **Downtown Concrete Plaza** — Tiered marble ledges, 10-stair handrail, dual Hubba ledges, fountain transfer gap, long kinked S-rails, and neon skyscraper skyline.
-2. **Venice Pool & Bowl Park** — Deep oval concrete bowl with 360° coping grind ring, spine transfer, and palm-lined boardwalk.
-3. **X-Games Mega-Ramp Arena** — 22m drop-in tower, speed boost strip, massive canyon gap jump, and colossal 11m vert quarter-pipe wall with stadium floodlights.
-4. **Industrial Dockyard** — Stacked shipping containers with rooftop ramp bridges, double-kink crane rails, and brick quarter-pipes.
-5. **Sunset Boulevard Hill Bomb** — 130m elevated downhill asphalt bomb with speed pads, dual curb rails, and bottom catcher quarter-pipe.
-6. **Vert Halfpipe & Street League Arena** — Competition 5m vert halfpipe, euro-gap funbox, and pro A-frame street rail.
+**An unofficial Desmond Miles fan game** · Third-person action · Windows x64
 
-### Deep Skate Physics & Trick Engine
-- **SAH-Accelerated Iterative Spatial BVH** over all world collision geometry with swept high-speed landing raycasts (zero vert tunneling), multi-contact corner resolution, smooth normal interpolation, and airborne landing shadow projection.
-- **Magnetic Spline & Closed-Loop Rail Grinding** with mid-rail grind trick switching (`J`), exact multi-segment traversal, real-time balance meter wobble, sparks, and 12+ grind/slide tricks (*50-50, 5-0, Nosegrind, Boardslide, Lipslide, Feeble, Smith, Crooked, Overcrook, Bluntslide, Noseblunt, Darkslide*).
-- **Wallrides & Wallies**: Ride vertical walls while airborne and pop off with `Space` to chain vertical lines.
-- **Responsive Skate Feel**: Ollie input buffering, ledge coyote time, ollie charge indicator, BVH camera collision avoidance, and impact camera shake.
-- **Full Flip & Grab Trick Repertoire**: *Kickflip, Heelflip, Pop Shuvit, 360 Flip, Laser Flip, Hardflip, Inward Heelflip, Impossible, Indy, Melon, Mute, Nosegrab, Tailgrab, Method Air, Benihana, Japan Air, Rocket Air*.
-- **Apex Flow Special Meter**: Unlocks signature special tricks (*Supernova 360 Flip, Miracle Whip, Christ Air, Darkslide*) and glowing deck aura.
-- **Manuals & Reverts**: Chain street and vert combos endlessly with stale-trick decay, switch stance bonuses (+20%), and bidirectional named world gaps.
+On December 21, 2012, Desmond pulls his hand away. An engineer on the other end of a phone line can hear his heartbeat in the power grid. Together they have one chance to get the planetary shield online before the solar storm hits.
 
-### Procedural Spatial Audio, Instant Replay & Modes
-- **miniaudio Real-Time Synthesizer**: Surface-dependent wheel rumble & concrete seam clicks, metallic rail clank & grind resonance, powerslide screech, ollie pop, landing thud, speed-pad whoosh, collectible chime, trick chimes, and optional chill sunset synthwave groove.
-- **30-Second 60Hz Ring-Buffer Instant Replay**: Press `R` anytime for frame-interpolated slow-mo (`0.25x / 0.5x / 1.0x`), timeline scrubbing, and **Dynamic Follow**, **Skate-Video Fisheye**, **Orbit**, and **Free Drone** cameras.
-- **Game Modes & Progression**: Free Skate, 2-Minute Classic Score Attack (Bronze/Silver/Gold/Apex Platinum medals), S-K-A-T-E Letter Hunt, 3 Golden Tapes, career stats, and atomic JSON-persisted Skate Shop customization.
+This is an original alternate ending and short playable continuation. The three chapters take place in the Grand Temple, a memory of Manhattan, and a remote polar array. The last transmission lets you choose between two futures.
 
----
+## Play
+
+1. Extract the entire Windows ZIP to a folder you can write to.
+2. Open Afterlight.exe with the data folder beside it. No launcher or Internet connection is required.
+3. Select New game for the story or Survival for an endless melee arena. Press Enter to skip a cinematic.
+
+Use a 64-bit Windows PC with a working OpenGL 3.3 graphics driver. The intended target is Windows 10 or 11. The executable is unsigned. If the framerate is low, press F2 to cycle to Low. F3 shows the frame rate. F11 toggles borderless fullscreen. Graphics settings apply to the 3D scene. Text and menus stay at display resolution.
 
 ## Controls
 
-| Action | Key |
-|---|---|
-| Push / Brake | `W` / `S` (or `Up` / `Down`) |
-| Carve / Air Spin | `A` / `D` (or `Left` / `Right`) |
-| Ollie / Wallie (Hold to charge, Release to pop) | `Space` |
-| Flip Trick (air) / Switch Grind (on rail) | `J` |
-| Grab Trick (hold + WASD in air) | `K` |
-| Grind / Slide (near rail or coping) | `L` |
-| Manual / Nose Manual (press again to exit) | `M` |
-| Revert (right after landing) | `F` |
-| Powerslide | `Shift` |
-| Switch Stance (Regular / Switch) | `Tab` |
-| Fast Air Spin Left / Right | `Q` / `E` |
-| Cycle Camera Mode (Follow / Fisheye / Orbit / Drone) | `C` |
-| Toggle Controls Overlay | `H` |
-| Instant Highlight Replay Editor | `R` |
-| Fast-Travel to Districts 1–6 | `1` – `6` |
-| Command Center (Settings, Sky, Skate Shop, Challenges) | `Esc` |
+| Action | Keyboard and mouse | Xbox-style gamepad |
+|---|---|---|
+| Move, climb a low ledge | WASD | Left stick |
+| Look | Mouse or arrow keys | Right stick |
+| Sprint | Hold left Shift | Hold RB |
+| Jump | Space | A |
+| Crouch | Hold Ctrl or C | Hold left stick click |
+| Trace a route | Hold V | Hold LT |
+| Activate a marked relay | Hold E | Hold RT |
+| Light strike or silent takedown | Left click or J | X |
+| Heavy strike | F or K | Y |
+| Parry, then hold to guard | Right click or L | LB |
+| Dodge | Q | B |
+| Lock onto a target | Tab or middle click | Right stick click |
+| Pulse | R | D-pad up |
+| Pause | Esc | Start |
+| Menu selection | Arrows and Enter, or mouse | D-pad and A |
 
----
+## Field notes
 
-## Building from Source
+- Follow the gold marker. Hold V if you lose the route. Keep moving into ledges to climb. At a gap, jump while moving forward. Sprint extends the jump.
+- Approach a sentry from behind while crouching. Strike when the silent takedown prompt appears.
+- Chain light attacks. When an enemy warning turns cyan, tap parry and follow up with a heavy strike. A full cyan meter lets you stun nearby guards and restore stamina.
+- To use a relay, clear nearby attackers and stand on solid ground. Each relay restores health. The Warden must fall before you can use the final dish.
+- Collect the nine cyan echoes for permanent health increases during your run. Open Echo archive from the pause menu to read them. A complete collection reveals a final message.
+- After the final scene you can revisit the choice. Continue loads your last campaign checkpoint, including after you finish. A new game requires confirmation if a save already exists.
+- Survival takes place on a separate platform. Waves grow stronger, with a Warden every fourth wave. Parries and long hit chains improve your score. Clear a wave to recover health and recharge your pulse.
 
-Requires CMake 3.20+ and a C++20 compiler. All external dependencies (`GLFW`, `GLM`, `Dear ImGui`, `nlohmann/json`, `miniaudio`, `GoogleTest`) are fetched automatically via CMake `FetchContent`.
+Campaign progress, settings and the Survival record are stored locally in the AfterlightMiles folder under %LOCALAPPDATA%. The campaign autosaves at chapter starts and relays. Collected echoes persist even if you miss a jump. Survival has its own high score and leaves the campaign checkpoint intact.
 
-```bash
-cmake -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --parallel
-ctest --test-dir build --output-on-failure
-./build/ApexSkate3D
-```
+## Credits
+
+An independent fan project with original game code, geometry, dialogue, synthetic voices, instrumental scores and sound design. The protagonist was modeled from a supplied visual reference. No original game audio, recordings or level files are included. Assassin's Creed and Desmond Miles belong to their respective rights holders. This project is unaffiliated with Ubisoft.
+
+Built with C++17 and raylib 5.5. Fonts are Barlow Condensed, Space Grotesk and DM Mono. See licenses for the software and font notices.
