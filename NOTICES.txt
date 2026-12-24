@@ -1,0 +1,19 @@
+Freewheel third-party notices
+
+SDL2 2.30.12
+Copyright (C) 1997-2025 Sam Lantinga
+See SDL2-LICENSE.txt.
+
+glad 2.0.8, generated OpenGL 3.3 core loader
+SPDX-License-Identifier (WTFPL OR CC0-1.0) AND Apache-2.0
+The Khronos and loader notices are included in the source header.
+See Apache-2.0.txt.
+
+stb_truetype
+Copyright (c) 2017 Sean Barrett
+The public domain alternative is used. The full dual license is included
+in the source header.
+
+Inter and Barlow Condensed
+Distributed under the SIL Open Font License 1.1.
+See the two license files in fonts.
