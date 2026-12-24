@@ -74,3 +74,27 @@ TEST(TrickSystemTest, SpinBonusAndGaps) {
     ts.triggerGap("MEGA CANYON GAP", 5000);
     EXPECT_EQ(ts.currentMultiplier(), 2);
 }
+
+TEST(TrickSystemTest, AirHeightBonusRecentBankAndBannerCap) {
+    TrickSystem ts;
+    ts.addTrick("Kickflip", 500, TrickCategory::Flip);
+    ts.applyAirHeightBonus(6.5f);
+    EXPECT_GT(ts.currentComboBase(), 500);
+
+    int64_t banked = ts.bankCombo(false);
+    int64_t consumedScore = 0;
+    int consumedTricks = 0;
+    EXPECT_TRUE(ts.consumeRecentBank(consumedScore, consumedTricks));
+    EXPECT_EQ(consumedScore, banked);
+    EXPECT_EQ(consumedTricks, 1);
+    EXPECT_FALSE(ts.consumeRecentBank(consumedScore, consumedTricks));
+
+    // Spam 8 gap banners -> capped to 5 and all IDs unique
+    for (int i = 0; i < 8; ++i) {
+        ts.triggerGap("Gap " + std::to_string(i), 1000);
+    }
+    EXPECT_LE(ts.banners().size(), 5u);
+    for (size_t i = 1; i < ts.banners().size(); ++i) {
+        EXPECT_GT(ts.banners()[i].id, ts.banners()[i - 1].id);
+    }
+}

@@ -156,6 +156,7 @@ typedef void (APIENTRY *PFN_glUniform3f)(GLint, GLfloat, GLfloat, GLfloat);
 typedef void (APIENTRY *PFN_glUniform4f)(GLint, GLfloat, GLfloat, GLfloat, GLfloat);
 typedef void (APIENTRY *PFN_glUniform3fv)(GLint, GLsizei, const GLfloat*);
 typedef void (APIENTRY *PFN_glUniform4fv)(GLint, GLsizei, const GLfloat*);
+typedef void (APIENTRY *PFN_glUniformMatrix3fv)(GLint, GLsizei, GLboolean, const GLfloat*);
 typedef void (APIENTRY *PFN_glUniformMatrix4fv)(GLint, GLsizei, GLboolean, const GLfloat*);
 
 typedef void (APIENTRY *PFN_glActiveTexture)(GLenum);
@@ -213,6 +214,7 @@ extern PFN_glUniform3f Uniform3f;
 extern PFN_glUniform4f Uniform4f;
 extern PFN_glUniform3fv Uniform3fv;
 extern PFN_glUniform4fv Uniform4fv;
+extern PFN_glUniformMatrix3fv UniformMatrix3fv;
 extern PFN_glUniformMatrix4fv UniformMatrix4fv;
 
 extern PFN_glActiveTexture ActiveTexture;

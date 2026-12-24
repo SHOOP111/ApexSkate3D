@@ -1,6 +1,7 @@
 #pragma once
 
 #include "physics/SkatePhysics.hpp"
+#include "physics/SpatialBVH.hpp"
 #include <glm/glm.hpp>
 
 namespace apex {
@@ -18,7 +19,10 @@ public:
     void reset(const glm::vec3& targetPos, const glm::vec3& forward);
     void update(float dt, const glm::vec3& targetPos, const glm::vec3& targetForward,
                 const glm::vec3& targetVel, SkaterState state, float baseFovDeg,
-                float mouseDeltaX, float mouseDeltaY, float droneForward, float droneRight, float droneUp);
+                float mouseDeltaX, float mouseDeltaY, float droneForward, float droneRight, float droneUp,
+                const SpatialBVH* bvh = nullptr);
+
+    void addShake(float intensity);
 
     void cycleMode();
     void setMode(CameraMode m) { m_mode = m; }
@@ -38,6 +42,8 @@ private:
     float m_orbitYaw = 0.0f;
     float m_orbitPitch = 0.25f;
     float m_currentFov = 68.0f;
+    float m_shakeIntensity = 0.0f;
+    float m_shakePhase = 0.0f;
 };
 
 } // namespace apex

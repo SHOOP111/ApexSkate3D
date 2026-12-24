@@ -60,8 +60,12 @@ struct PhysicsEvents {
     bool didBail = false;
     bool didFlip = false;
     bool didStartGrind = false;
+    bool didSwitchGrind = false;
+    bool didStartWallride = false;
     bool didTriggerGap = false;
+    bool didSpeedBoost = false;
     float landingImpactSpeed = 0.0f;
+    float stepDistance = 0.0f;
     std::string triggeredGapName;
     glm::vec3 sparkPosition{0.0f};
     bool emitSparks = false;
@@ -86,6 +90,7 @@ public:
     const glm::vec3& up() const { return m_up; }
     float speed() const { return glm::length(m_velocity); }
     float speedKmh() const { return speed() * 3.6f; }
+    float ollieCharge() const { return m_ollieCharge; }
     float leanAngle() const { return m_leanAngle; }
     float crouchFactor() const { return m_crouchFactor; }
     float pushPhase() const { return m_pushPhase; }
@@ -100,14 +105,18 @@ public:
     float currentGrindDist() const { return m_currentGrindDist; }
     float bailTimer() const { return m_bailTimer; }
     uint8_t groundSurfaceType() const { return m_surfaceType; }
+    float groundShadowY() const { return m_groundShadowY; }
+    bool hasGroundShadow() const { return m_hasGroundShadow; }
 
     void toggleStance() { m_switchStance = !m_switchStance; }
 
 private:
+    void resolveWalls(glm::vec3& pos, glm::vec3& vel, float probeHeight, float radius, const SpatialBVH& bvh);
     void stepGrounded(float dt, const SkateInput& in, const SpatialBVH& bvh, TrickSystem& tricks, PhysicsEvents& ev);
     void stepAirborne(float dt, const SkateInput& in, const SpatialBVH& bvh, const std::vector<GrindRail>& rails, TrickSystem& tricks, PhysicsEvents& ev);
     void stepGrinding(float dt, const SkateInput& in, const std::vector<GrindRail>& rails, TrickSystem& tricks, PhysicsEvents& ev);
     void stepManual(float dt, const SkateInput& in, const SpatialBVH& bvh, TrickSystem& tricks, PhysicsEvents& ev);
+    void stepWallride(float dt, const SkateInput& in, const SpatialBVH& bvh, TrickSystem& tricks, PhysicsEvents& ev);
     void stepBailed(float dt, const SpatialBVH& bvh);
     void checkGapsAndPads(const std::vector<GapTrigger>& gaps, const std::vector<SpeedPad>& speedPads, TrickSystem& tricks, PhysicsEvents& ev);
     bool trySnapToRail(const std::vector<GrindRail>& rails, const SkateInput& in, TrickSystem& tricks, PhysicsEvents& ev);
@@ -120,6 +129,8 @@ private:
     glm::vec3 m_up{0.0f, 1.0f, 0.0f};
 
     float m_ollieCharge = 0.0f;
+    float m_ollieBufferTimer = 0.0f;
+    float m_coyoteTimer = 0.0f;
     float m_crouchFactor = 0.0f;
     float m_leanAngle = 0.0f;
     float m_pushPhase = 0.0f;
@@ -139,8 +150,14 @@ private:
     bool m_switchStance = false;
     float m_bailTimer = 0.0f;
     float m_railCooldown = 0.0f;
+    float m_wallrideCooldown = 0.0f;
+    float m_speedPadCooldown = 0.0f;
     float m_revertWindow = 0.0f;
     uint8_t m_surfaceType = 0;
+
+    // Ground shadow probe for airborne landing precision
+    float m_groundShadowY = 0.0f;
+    bool m_hasGroundShadow = false;
 
     // Active rail grind tracking
     int m_railIdx = -1;
@@ -150,9 +167,17 @@ private:
     float m_grindSpeed = 0.0f;
     float m_currentGrindDist = 0.0f;
     float m_grindBoardYaw = 0.0f;
+    float m_grindBoardRoll = 0.0f;
+    float m_grindGraceTimer = 0.0f;
+    float m_grindSwitchCooldown = 0.0f;
 
-    // Gap tracking
+    // Active wallride tracking
+    glm::vec3 m_wallNormal{0.0f, 0.0f, 1.0f};
+    float m_wallrideTimer = 0.0f;
+
+    // Gap tracking (supports bidirectional gaps)
     int m_activeGapStartIdx = -1;
+    bool m_activeGapReverse = false;
     float m_activeGapTimer = 0.0f;
 };
 

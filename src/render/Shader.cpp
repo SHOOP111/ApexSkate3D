@@ -11,7 +11,9 @@ Shader::~Shader() {
 
 void Shader::destroy() {
     if (m_program != 0) {
-        gl::DeleteProgram(m_program);
+        if (gl::DeleteProgram) {
+            gl::DeleteProgram(m_program);
+        }
         m_program = 0;
         m_cache.clear();
     }
@@ -75,10 +77,11 @@ void Shader::use() const {
 }
 
 GLint Shader::getLocation(const char* name) const {
-    auto it = m_cache.find(name);
+    std::string_view key(name);
+    auto it = m_cache.find(key);
     if (it != m_cache.end()) return it->second;
     GLint loc = gl::GetUniformLocation(m_program, name);
-    m_cache[name] = loc;
+    m_cache.emplace(std::string(key), loc);
     return loc;
 }
 
@@ -107,9 +110,26 @@ void Shader::setVec4(const char* name, const glm::vec4& v) const {
     if (loc >= 0) gl::Uniform4f(loc, v.x, v.y, v.z, v.w);
 }
 
+void Shader::setVec4Array(const char* name, int count, const glm::vec4* data) const {
+    if (count <= 0 || !data) return;
+    GLint loc = getLocation(name);
+    if (loc >= 0) gl::Uniform4fv(loc, count, glm::value_ptr(data[0]));
+}
+
+void Shader::setMat3(const char* name, const glm::mat3& m) const {
+    GLint loc = getLocation(name);
+    if (loc >= 0) gl::UniformMatrix3fv(loc, 1, GL_FALSE, glm::value_ptr(m));
+}
+
 void Shader::setMat4(const char* name, const glm::mat4& m) const {
     GLint loc = getLocation(name);
     if (loc >= 0) gl::UniformMatrix4fv(loc, 1, GL_FALSE, glm::value_ptr(m));
+}
+
+void Shader::setMat4Array(const char* name, int count, const glm::mat4* data) const {
+    if (count <= 0 || !data) return;
+    GLint loc = getLocation(name);
+    if (loc >= 0) gl::UniformMatrix4fv(loc, count, GL_FALSE, glm::value_ptr(data[0]));
 }
 
 } // namespace apex

@@ -4,7 +4,7 @@
 #include "render/Shader.hpp"
 #include <glm/glm.hpp>
 #include <vector>
-#include <random>
+#include <cstdint>
 
 namespace apex {
 
@@ -17,6 +17,8 @@ struct Particle {
     float maxLife = 1.0f;
     float gravity = 9.8f;
     float drag = 0.5f;
+    float floorY = 0.02f;
+    bool additive = true;
 };
 
 class ParticleSystem {
@@ -50,7 +52,7 @@ private:
     std::vector<Particle> m_particles;
     std::vector<GpuParticle> m_gpuBuffer;
     size_t m_maxParticles = 4096;
-    std::mt19937 m_rng{1337u};
+    uint32_t m_rngState = 0x517cc1b7u;
 
     GLuint m_vao = 0;
     GLuint m_quadVbo = 0;

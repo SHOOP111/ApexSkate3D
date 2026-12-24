@@ -60,6 +60,9 @@ private:
     bool m_prevC = false;
     bool m_prevR = false;
     bool m_prevEsc = false;
+    bool m_prevTab = false;
+    bool m_prevH = false;
+    bool m_prevDigit[6] = {};
 
     double m_lastMouseX = 0.0;
     double m_lastMouseY = 0.0;
@@ -68,6 +71,7 @@ private:
     float m_mouseDeltaY = 0.0f;
 
     float m_elapsedTime = 0.0f;
+    float m_moteAccum = 0.0f;
     float m_fps = 60.0f;
     int m_currentDistrict = 0;
 };

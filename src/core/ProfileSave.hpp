@@ -31,6 +31,7 @@ struct GraphicsSettings {
     float wetness = 0.18f;         // Wet asphalt reflection factor
     float masterVolume = 0.65f;
     bool enableMusic = true;
+    bool enableCameraShake = true;
 };
 
 struct SkaterCustomization {

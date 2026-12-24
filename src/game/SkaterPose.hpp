@@ -20,6 +20,8 @@ struct SkaterPoseSnapshot {
     bool grabbing = false;
     bool switchStance = false;
     bool apexReady = false;
+    float groundShadowY = 0.0f;
+    bool hasGroundShadow = false;
 
     static SkaterPoseSnapshot fromPhysics(const SkatePhysics& phys, bool apexReady) {
         SkaterPoseSnapshot s;
@@ -37,6 +39,8 @@ struct SkaterPoseSnapshot {
         s.grabbing = phys.isGrabbing();
         s.switchStance = phys.isSwitchStance();
         s.apexReady = apexReady;
+        s.groundShadowY = phys.groundShadowY();
+        s.hasGroundShadow = phys.hasGroundShadow();
         return s;
     }
 };

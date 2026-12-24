@@ -72,8 +72,8 @@ bool GameApp::init(int width, int height, bool headlessAudio) {
     }
     m_renderer.setPointLights(lights);
 
-    // Collectible floating diamond mesh
-    m_collectibleBoxMesh = m_renderer.uploadMesh(MeshBuilder::createBox({0.62f, 0.62f, 0.62f}), MaterialId::NeonEmissive);
+    // Collectible floating faceted diamond crystal mesh
+    m_collectibleBoxMesh = m_renderer.uploadMesh(MeshBuilder::createDiamond(0.45f, 0.85f), MaterialId::NeonEmissive);
 
     // Skater & board meshes
     m_skaterModel.initMeshes(m_renderer);
@@ -117,16 +117,28 @@ void GameApp::pollInput(float /*dt*/) {
     }
     m_prevC = cKey;
 
-    // Quick number keys 1-6 to fast-travel across the 6 districts!
-    if (!m_paused && !m_replay.isReplaying()) {
-        for (int i = 0; i < 6; ++i) {
-            if (keyDown(GLFW_KEY_1 + i)) {
-                teleportToDistrict(i);
-            }
+    bool hKey = keyDown(GLFW_KEY_H);
+    if (hKey && !m_prevH && !m_paused) {
+        m_hud.toggleControls();
+    }
+    m_prevH = hKey;
+
+    bool tabKey = keyDown(GLFW_KEY_TAB);
+    if (tabKey && !m_prevTab && !m_paused && !m_replay.isReplaying()) {
+        m_physics.toggleStance();
+    }
+    m_prevTab = tabKey;
+
+    // Quick number keys 1-6 (edge-triggered) to fast-travel across the 6 districts!
+    for (int i = 0; i < 6; ++i) {
+        bool down = keyDown(GLFW_KEY_1 + i);
+        if (down && !m_prevDigit[i] && !m_paused && !m_replay.isReplaying()) {
+            teleportToDistrict(i);
         }
+        m_prevDigit[i] = down;
     }
 
-    // Mouse look for Orbit / Free Drone cameras
+    // Mouse look for Orbit / Free Drone cameras (ignore when hovering ImGui menus)
     double mx = 0.0, my = 0.0;
     glfwGetCursorPos(m_window, &mx, &my);
     if (m_firstMouse) {
@@ -134,7 +146,7 @@ void GameApp::pollInput(float /*dt*/) {
         m_lastMouseY = my;
         m_firstMouse = false;
     }
-    if (glfwGetMouseButton(m_window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS) {
+    if (!m_hud.wantsMouseCapture() && glfwGetMouseButton(m_window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS) {
         m_mouseDeltaX = static_cast<float>(mx - m_lastMouseX);
         m_mouseDeltaY = static_cast<float>(my - m_lastMouseY);
     } else {
@@ -144,9 +156,9 @@ void GameApp::pollInput(float /*dt*/) {
     m_lastMouseX = mx;
     m_lastMouseY = my;
 
-    // Build skate input
+    // Build skate input (suppressed while paused, replaying, or flying FreeDrone camera)
     m_input = {};
-    if (!m_paused && !m_replay.isReplaying()) {
+    if (!m_paused && !m_replay.isReplaying() && m_camera.mode() != CameraMode::FreeDrone) {
         if (keyDown(GLFW_KEY_W) || keyDown(GLFW_KEY_UP))    m_input.throttle += 1.0f;
         if (keyDown(GLFW_KEY_S) || keyDown(GLFW_KEY_DOWN))  m_input.throttle -= 1.0f;
         if (keyDown(GLFW_KEY_A) || keyDown(GLFW_KEY_LEFT))  m_input.steer -= 1.0f;
@@ -190,12 +202,13 @@ void GameApp::updateSimulation(float dt) {
 
     if (m_replay.isReplaying()) {
         m_replay.updatePlayback(dt);
-        const auto& rf = m_replay.currentFrame();
+        ReplayFrame rf = m_replay.interpolatedFrame();
         float df = (glfwGetKey(m_window, GLFW_KEY_W) == GLFW_PRESS ? 1.0f : 0.0f) - (glfwGetKey(m_window, GLFW_KEY_S) == GLFW_PRESS ? 1.0f : 0.0f);
         float dr = (glfwGetKey(m_window, GLFW_KEY_D) == GLFW_PRESS ? 1.0f : 0.0f) - (glfwGetKey(m_window, GLFW_KEY_A) == GLFW_PRESS ? 1.0f : 0.0f);
         float du = (glfwGetKey(m_window, GLFW_KEY_E) == GLFW_PRESS ? 1.0f : 0.0f) - (glfwGetKey(m_window, GLFW_KEY_Q) == GLFW_PRESS ? 1.0f : 0.0f);
         m_camera.update(dt, rf.pose.position, rf.pose.forward, rf.pose.forward * (rf.speedKmh / 3.6f),
-                        rf.pose.state, m_profile.graphics.fovDegrees, m_mouseDeltaX, m_mouseDeltaY, df, dr, du);
+                        rf.pose.state, m_profile.graphics.fovDegrees, m_mouseDeltaX, m_mouseDeltaY, df, dr, du,
+                        &m_world.bvh);
         m_particles.update(dt * m_replay.playbackSpeed());
         return;
     }
@@ -212,6 +225,7 @@ void GameApp::updateSimulation(float dt) {
             subIn.revertPressed = false;
         }
         PhysicsEvents ev = m_physics.step(subDt, subIn, m_world.bvh, m_world.rails, m_world.gaps, m_world.speedPads, m_tricks);
+        m_profile.totalDistanceMeters += ev.stepDistance;
 
         if (ev.didOllie) m_audio.playOlliePop();
         if (ev.didFlip) {
@@ -223,13 +237,37 @@ void GameApp::updateSimulation(float dt) {
         if (ev.didLand) {
             m_audio.playLandingThud(ev.landingImpactSpeed);
             m_particles.emitLandingDust(m_physics.position(), ev.landingImpactSpeed, 14);
+            if (m_profile.graphics.enableCameraShake && ev.landingImpactSpeed > 5.0f) {
+                m_camera.addShake(clampf((ev.landingImpactSpeed - 5.0f) / 14.0f, 0.0f, 0.45f));
+            }
         }
         if (ev.didBail) {
             m_audio.playBailCrash();
             m_particles.emitLandingDust(m_physics.position(), 12.0f, 22);
+            if (m_profile.graphics.enableCameraShake) {
+                m_camera.addShake(0.85f);
+            }
         }
         if (ev.didStartGrind) {
+            m_audio.playRailClank();
             m_audio.playTrickChime(false);
+            m_particles.emitGrindSparks(m_physics.position(), m_physics.velocity(), 10);
+        }
+        if (ev.didSwitchGrind) {
+            m_audio.playRailClank();
+            m_audio.playTrickChime(m_tricks.isApexReady());
+            m_particles.emitGrindSparks(m_physics.position(), m_physics.velocity(), 8);
+        }
+        if (ev.didStartWallride) {
+            m_audio.playTrickChime(false);
+            m_particles.emitLandingDust(m_physics.position(), 6.0f, 8);
+        }
+        if (ev.didSpeedBoost) {
+            m_audio.playSpeedBoost();
+            m_particles.emitTrickBurst(m_physics.position(), {0.25f, 2.2f, 4.0f}, 20);
+            if (m_profile.graphics.enableCameraShake) {
+                m_camera.addShake(0.28f);
+            }
         }
         if (ev.didTriggerGap) {
             m_profile.discoveredGaps.insert(ev.triggeredGapName);
@@ -245,11 +283,28 @@ void GameApp::updateSimulation(float dt) {
     }
 
     m_tricks.update(dt);
-    m_challenges.update(dt, m_physics.position(), m_physics.peakAirHeight(), m_physics.currentGrindDist(),
-                        m_tricks, m_world, m_profile);
+    int64_t bankedScore = 0;
+    int bankedTricks = 0;
+    if (m_tricks.consumeRecentBank(bankedScore, bankedTricks)) {
+        m_profile.totalCareerScore += bankedScore;
+        m_profile.totalTricksLanded += bankedTricks;
+        m_audio.playComboBank(bankedScore >= 8000);
+        if (bankedScore >= 5000) {
+            m_particles.emitTrickBurst(m_physics.position(), {3.2f, 2.2f, 0.35f}, 28);
+        }
+    }
 
-    // Ambient floating sunlit dust motes
-    if (static_cast<int>(m_elapsedTime * 60.0f) % 6 == 0) {
+    bool pickedUp = m_challenges.update(dt, m_physics.position(), m_physics.peakAirHeight(), m_physics.currentGrindDist(),
+                                        m_tricks, m_world, m_profile);
+    if (pickedUp) {
+        m_audio.playCollectiblePickup();
+        m_particles.emitTrickBurst(m_physics.position() + glm::vec3(0.0f, 0.8f, 0.0f), {3.5f, 2.6f, 0.4f}, 32);
+    }
+
+    // Ambient floating sunlit dust motes (framerate-independent accumulator)
+    m_moteAccum += dt;
+    while (m_moteAccum >= 0.10f) {
+        m_moteAccum -= 0.10f;
         m_particles.emitAmbientMotes(m_physics.position(), 22.0f, 1);
     }
     m_particles.update(dt);
@@ -261,9 +316,16 @@ void GameApp::updateSimulation(float dt) {
     rf.activeTrickText = m_tricks.buildComboString();
     m_replay.recordFrame(rf);
 
-    // Update camera
+    // Update camera (supports FreeDrone WASD/QE flight even outside replay!)
+    float df = 0.0f, dr = 0.0f, du = 0.0f;
+    if (m_camera.mode() == CameraMode::FreeDrone) {
+        df = (glfwGetKey(m_window, GLFW_KEY_W) == GLFW_PRESS ? 1.0f : 0.0f) - (glfwGetKey(m_window, GLFW_KEY_S) == GLFW_PRESS ? 1.0f : 0.0f);
+        dr = (glfwGetKey(m_window, GLFW_KEY_D) == GLFW_PRESS ? 1.0f : 0.0f) - (glfwGetKey(m_window, GLFW_KEY_A) == GLFW_PRESS ? 1.0f : 0.0f);
+        du = (glfwGetKey(m_window, GLFW_KEY_E) == GLFW_PRESS ? 1.0f : 0.0f) - (glfwGetKey(m_window, GLFW_KEY_Q) == GLFW_PRESS ? 1.0f : 0.0f);
+    }
     m_camera.update(dt, m_physics.position(), m_physics.forward(), m_physics.velocity(),
-                    m_physics.state(), m_profile.graphics.fovDegrees, m_mouseDeltaX, m_mouseDeltaY, 0, 0, 0);
+                    m_physics.state(), m_profile.graphics.fovDegrees, m_mouseDeltaX, m_mouseDeltaY, df, dr, du,
+                    &m_world.bvh);
 
     // Update procedural audio telemetry
     AudioTelemetry tel;
@@ -271,7 +333,8 @@ void GameApp::updateSimulation(float dt) {
     tel.grounded = (m_physics.state() == SkaterState::Grounded || m_physics.state() == SkaterState::Manual);
     tel.grinding = (m_physics.state() == SkaterState::Grinding);
     tel.powersliding = m_physics.isPowersliding();
-    tel.airborne = (m_physics.state() == SkaterState::Airborne);
+    tel.airborne = (m_physics.state() == SkaterState::Airborne || m_physics.state() == SkaterState::Wallride);
+    tel.surfaceType = m_physics.groundSurfaceType();
     tel.masterVolume = m_profile.graphics.masterVolume;
     tel.enableMusic = m_profile.graphics.enableMusic;
     m_audio.updateTelemetry(tel);
@@ -317,9 +380,9 @@ void GameApp::renderFrame() {
         m_renderer.submit(cmd);
     }
 
-    // 3. Submit animated Skater & Skateboard (either live or from Replay frame!)
+    // 3. Submit animated Skater & Skateboard (either live or interpolated Replay frame!)
     SkaterPoseSnapshot pose = m_replay.isReplaying()
-                              ? m_replay.currentFrame().pose
+                              ? m_replay.interpolatedFrame().pose
                               : SkaterModel::captureFromPhysics(m_physics, m_tricks.isApexReady());
     m_skaterModel.submitDrawCalls(m_renderer, pose, m_profile.customization, m_elapsedTime);
 
@@ -348,6 +411,13 @@ void GameApp::renderFrame() {
         m_challenges.startMode(GameMode::TwoMinuteAttack);
         m_tricks.resetSession();
         teleportToDistrict(m_currentDistrict);
+        m_paused = false;
+    }
+    if (act.startSkateHunt) {
+        for (auto& c : m_world.collectibles) c.collected = false;
+        m_challenges.startMode(GameMode::SkateHunt);
+        m_tricks.resetSession();
+        teleportToDistrict(0);
         m_paused = false;
     }
     if (act.toggleReplay) {

@@ -40,6 +40,14 @@ TEST(MeshBuilderTest, SkateDeckAndBowlGeometryValidity) {
     MeshData rail = MeshBuilder::createTubeRail({{0, 1, 0}, {5, 1, 0}, {10, 2, 0}}, 0.05f, true, 0.0f);
     EXPECT_GT(rail.vertices.size(), 50u);
     EXPECT_GT(rail.indices.size(), 100u);
+
+    MeshData volcano = MeshBuilder::createVolcano(4.0f, 1.5f, 2.0f, 16);
+    EXPECT_GT(volcano.vertices.size(), 30u);
+    EXPECT_GT(volcano.indices.size(), 90u);
+
+    MeshData diamond = MeshBuilder::createDiamond(0.45f, 0.85f);
+    EXPECT_GT(diamond.vertices.size(), 16u);
+    EXPECT_GT(diamond.indices.size(), 30u);
 }
 
 TEST(AudioEngineTest, HeadlessProceduralSynthProducesFiniteAudio) {
@@ -50,14 +58,18 @@ TEST(AudioEngineTest, HeadlessProceduralSynthProducesFiniteAudio) {
     tel.speed = 15.0f;
     tel.grounded = true;
     tel.grinding = true;
+    tel.surfaceType = 2; // wood ramp
     tel.masterVolume = 0.8f;
     tel.enableMusic = true;
     audio.updateTelemetry(tel);
     audio.playOlliePop();
     audio.playTrickChime(true);
+    audio.playRailClank();
+    audio.playSpeedBoost();
+    audio.playCollectiblePickup();
 
     std::vector<float> buf(512 * 2, 0.0f);
-    audio.renderSamples(buf.data(), 512, 44100);
+    audio.renderSamples(buf.data(), 512, 48000);
 
     float energy = 0.0f;
     for (float s : buf) {

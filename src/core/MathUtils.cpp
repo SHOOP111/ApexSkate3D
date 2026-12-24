@@ -32,11 +32,13 @@ float hash2D(int x, int y, uint32_t seed) {
 }
 
 static int wrapInt(int v, int period) {
+    if (period <= 0) return 0;
     int r = v % period;
     return r < 0 ? r + period : r;
 }
 
 float valueNoise2D(float x, float y, int periodX, int periodY, uint32_t seed) {
+    if (periodX <= 0 || periodY <= 0) return 0.0f;
     int xi = static_cast<int>(std::floor(x));
     int yi = static_cast<int>(std::floor(y));
     float xf = x - static_cast<float>(xi);
@@ -61,6 +63,7 @@ float valueNoise2D(float x, float y, int periodX, int periodY, uint32_t seed) {
 }
 
 float fbmTileable2D(float u, float v, int baseFreq, int octaves, float persistence, uint32_t seed) {
+    if (baseFreq <= 0 || octaves <= 0) return 0.0f;
     float total = 0.0f;
     float amp = 1.0f;
     float maxAmp = 0.0f;
@@ -75,11 +78,12 @@ float fbmTileable2D(float u, float v, int baseFreq, int octaves, float persisten
 }
 
 float worleyTileable2D(float u, float v, int cells, uint32_t seed) {
+    if (cells <= 0) return 0.0f;
     float x = u * static_cast<float>(cells);
     float y = v * static_cast<float>(cells);
     int xi = static_cast<int>(std::floor(x));
     int yi = static_cast<int>(std::floor(y));
-    float minDist = 10.0f;
+    float minDist2 = 100.0f;
 
     for (int dy = -1; dy <= 1; ++dy) {
         for (int dx = -1; dx <= 1; ++dx) {
@@ -87,11 +91,13 @@ float worleyTileable2D(float u, float v, int cells, uint32_t seed) {
             int cy = wrapInt(yi + dy, cells);
             float px = static_cast<float>(xi + dx) + hash2D(cx, cy, seed);
             float py = static_cast<float>(yi + dy) + hash2D(cx, cy, seed + 97u);
-            float d = std::hypot(px - x, py - y);
-            minDist = std::min(minDist, d);
+            float ddx = px - x;
+            float ddy = py - y;
+            float d2 = ddx * ddx + ddy * ddy;
+            if (d2 < minDist2) minDist2 = d2;
         }
     }
-    return clampf(minDist, 0.0f, 1.0f);
+    return clampf(std::sqrt(minDist2), 0.0f, 1.0f);
 }
 
 float closestPointOnSegment(const glm::vec3& p, const glm::vec3& a, const glm::vec3& b, glm::vec3& outClosest) {

@@ -7,15 +7,22 @@ namespace apex {
 
 void MeshData::append(const MeshData& other, const glm::mat4& transform) {
     uint32_t baseIdx = static_cast<uint32_t>(vertices.size());
-    glm::mat3 normalMat = glm::mat3(glm::inverseTranspose(transform));
     vertices.reserve(vertices.size() + other.vertices.size());
-    for (const auto& v : other.vertices) {
-        Vertex out = v;
-        out.position = glm::vec3(transform * glm::vec4(v.position, 1.0f));
-        out.normal = safeNormalize(normalMat * v.normal);
-        glm::vec3 t = safeNormalize(glm::mat3(transform) * glm::vec3(v.tangent), glm::vec3(1.0f, 0.0f, 0.0f));
-        out.tangent = glm::vec4(t, v.tangent.w);
-        vertices.push_back(out);
+
+    bool isIdentity = (transform == glm::mat4(1.0f));
+    if (isIdentity) {
+        vertices.insert(vertices.end(), other.vertices.begin(), other.vertices.end());
+    } else {
+        glm::mat3 normalMat = glm::mat3(glm::inverseTranspose(transform));
+        glm::mat3 rotMat = glm::mat3(transform);
+        for (const auto& v : other.vertices) {
+            Vertex out = v;
+            out.position = glm::vec3(transform * glm::vec4(v.position, 1.0f));
+            out.normal = safeNormalize(normalMat * v.normal);
+            glm::vec3 t = safeNormalize(rotMat * glm::vec3(v.tangent), glm::vec3(1.0f, 0.0f, 0.0f));
+            out.tangent = glm::vec4(t, v.tangent.w);
+            vertices.push_back(out);
+        }
     }
     indices.reserve(indices.size() + other.indices.size());
     for (uint32_t idx : other.indices) {
@@ -116,6 +123,7 @@ MeshData createBox(const glm::vec3& size, const glm::vec3& color, float uvScale)
 
 MeshData createCylinder(float radiusBottom, float radiusTop, float height, int segments, const glm::vec3& color) {
     MeshData m;
+    segments = std::max(segments, 3);
     float halfH = height * 0.5f;
 
     for (int i = 0; i <= segments; ++i) {
@@ -172,6 +180,8 @@ MeshData createCylinder(float radiusBottom, float radiusTop, float height, int s
 
 MeshData createSphere(float radius, int stacks, int slices, const glm::vec3& color) {
     MeshData m;
+    stacks = std::max(stacks, 2);
+    slices = std::max(slices, 3);
     for (int i = 0; i <= stacks; ++i) {
         float v = static_cast<float>(i) / static_cast<float>(stacks);
         float phi = v * PI;
@@ -198,6 +208,7 @@ MeshData createSphere(float radius, int stacks, int slices, const glm::vec3& col
 
 MeshData createCapsule(float radius, float height, int segments, const glm::vec3& color) {
     MeshData m;
+    segments = std::max(segments, 4);
     float cylH = std::max(0.01f, height - 2.0f * radius);
     int hemiStacks = 6;
     float halfCyl = cylH * 0.5f;
@@ -243,6 +254,7 @@ MeshData createCapsule(float radius, float height, int segments, const glm::vec3
 
 MeshData createQuarterPipe(float width, float height, float depth, int curveSegments, float deckDepth, const glm::vec3& color) {
     MeshData m;
+    curveSegments = std::max(curveSegments, 2);
     float hw = width * 0.5f;
     float uvScale = 0.25f;
 
@@ -290,14 +302,18 @@ MeshData createQuarterPipe(float width, float height, float depth, int curveSegm
     pushQuad(m, {hw, 0, -deckDepth}, {-hw, 0, -deckDepth}, {-hw, height, -deckDepth}, {hw, height, -deckDepth},
              {0, 0, -1}, {0, 0}, {width * uvScale, 0}, {width * uvScale, height * uvScale}, {0, height * uvScale}, color);
 
-    // Side walls (right +X and left -X)
+    // Side walls (right +X and left -X) with world-scaled UVs
     for (int i = 0; i < curveSegments; ++i) {
+        float u0 = profile[i].x * uvScale;
+        float u1 = profile[i + 1].x * uvScale;
+        float v0 = profile[i].y * uvScale;
+        float v1 = profile[i + 1].y * uvScale;
         // Right side (+X)
         pushQuad(m, {hw, 0, profile[i].x}, {hw, 0, profile[i + 1].x}, {hw, profile[i + 1].y, profile[i + 1].x}, {hw, profile[i].y, profile[i].x},
-                 {1, 0, 0}, {0, 0}, {1, 0}, {1, 1}, {0, 1}, color);
+                 {1, 0, 0}, {u0, 0}, {u1, 0}, {u1, v1}, {u0, v0}, color);
         // Left side (-X)
         pushQuad(m, {-hw, 0, profile[i + 1].x}, {-hw, 0, profile[i].x}, {-hw, profile[i].y, profile[i].x}, {-hw, profile[i + 1].y, profile[i + 1].x},
-                 {-1, 0, 0}, {0, 0}, {1, 0}, {1, 1}, {0, 1}, color);
+                 {-1, 0, 0}, {u1, 0}, {u0, 0}, {u0, v0}, {u1, v1}, color);
     }
     // Side walls under top deck
     pushQuad(m, {hw, 0, 0}, {hw, 0, -deckDepth}, {hw, height, -deckDepth}, {hw, height, 0},
@@ -345,6 +361,8 @@ MeshData createRamp(float width, float height, float depth, const glm::vec3& col
 
 MeshData createBowl(float radiusX, float radiusZ, float depth, float lipRadius, int radialSegs, int profileSegs, const glm::vec3& color) {
     MeshData m;
+    radialSegs = std::max(radialSegs, 6);
+    profileSegs = std::max(profileSegs, 2);
     float uvScale = 0.2f;
     float flatRX = std::max(1.0f, radiusX - lipRadius);
     float flatRZ = std::max(1.0f, radiusZ - lipRadius);
@@ -499,12 +517,17 @@ MeshData createSkateDeck(float length, float width, float thickness) {
         return {x, y, z};
     };
 
-    // Top surface (grip tape) and bottom surface (deck graphic)
+    // Top surface (grip tape) and bottom surface (deck graphic) with smooth normals
+    int stride = widSegs + 1;
+    uint32_t topBase = 0;
+    uint32_t botBase = 0;
+    const float eps = 0.02f;
+
     for (int side = 0; side < 2; ++side) {
         bool top = (side == 0);
         uint32_t base = static_cast<uint32_t>(m.vertices.size());
-        glm::vec3 col = top ? glm::vec3(0.12f, 0.12f, 0.13f) : glm::vec3(1.0f, 1.0f, 1.0f);
-        glm::vec3 n = top ? glm::vec3(0, 1, 0) : glm::vec3(0, -1, 0);
+        if (top) topBase = base; else botBase = base;
+        glm::vec3 col = top ? glm::vec3(0.11f, 0.11f, 0.12f) : glm::vec3(1.0f, 1.0f, 1.0f);
 
         for (int i = 0; i <= lenSegs; ++i) {
             float iu = static_cast<float>(i) / static_cast<float>(lenSegs);
@@ -513,10 +536,14 @@ MeshData createSkateDeck(float length, float width, float thickness) {
                 float jv = static_cast<float>(j) / static_cast<float>(widSegs);
                 float v = jv * 2.0f - 1.0f;
                 glm::vec3 p = evalDeck(u, v, top);
+                glm::vec3 du = evalDeck(clampf(u + eps, -1.0f, 1.0f), v, top) - evalDeck(clampf(u - eps, -1.0f, 1.0f), v, top);
+                glm::vec3 dv = evalDeck(u, clampf(v + eps, -1.0f, 1.0f), top) - evalDeck(u, clampf(v - eps, -1.0f, 1.0f), top);
+                glm::vec3 n = safeNormalize(glm::cross(du, dv), glm::vec3(0, 1, 0));
+                if (top && n.y < 0.0f) n = -n;
+                if (!top && n.y > 0.0f) n = -n;
                 m.vertices.push_back({p, n, {jv, iu}, {1, 0, 0, 1}, col});
             }
         }
-        int stride = widSegs + 1;
         for (int i = 0; i < lenSegs; ++i) {
             for (int j = 0; j < widSegs; ++j) {
                 uint32_t a = base + i * stride + j;
@@ -532,6 +559,28 @@ MeshData createSkateDeck(float length, float width, float thickness) {
         }
     }
 
+    // Stitch 3D maple-ply perimeter rail edge between top and bottom surfaces!
+    const glm::vec3 plyColor(0.80f, 0.64f, 0.42f);
+    auto stitchEdge = [&](uint32_t t0, uint32_t t1, uint32_t b0, uint32_t b1, const glm::vec3& edgeN) {
+        pushQuad(m, m.vertices[b0].position, m.vertices[b1].position, m.vertices[t1].position, m.vertices[t0].position,
+                 edgeN, {0, 0}, {1, 0}, {1, 1}, {0, 1}, plyColor);
+    };
+    for (int i = 0; i < lenSegs; ++i) {
+        // Left edge (j = 0)
+        stitchEdge(topBase + i * stride, topBase + (i + 1) * stride,
+                   botBase + i * stride, botBase + (i + 1) * stride, {-1, 0, 0});
+        // Right edge (j = widSegs)
+        stitchEdge(topBase + (i + 1) * stride + widSegs, topBase + i * stride + widSegs,
+                   botBase + (i + 1) * stride + widSegs, botBase + i * stride + widSegs, {1, 0, 0});
+    }
+    for (int j = 0; j < widSegs; ++j) {
+        // Tail edge (i = 0)
+        stitchEdge(topBase + j + 1, topBase + j, botBase + j + 1, botBase + j, {0, 0, -1});
+        // Nose edge (i = lenSegs)
+        stitchEdge(topBase + lenSegs * stride + j, topBase + lenSegs * stride + j + 1,
+                   botBase + lenSegs * stride + j, botBase + lenSegs * stride + j + 1, {0, 0, 1});
+    }
+
     m.computeTangents();
     return m;
 }
@@ -544,6 +593,61 @@ MeshData createGroundPlane(float sizeX, float sizeZ, float uvTileSize, const glm
     float uz = sizeZ / uvTileSize;
     pushQuad(m, {-hx, 0, hz}, {hx, 0, hz}, {hx, 0, -hz}, {-hx, 0, -hz},
              {0, 1, 0}, {0, 0}, {ux, 0}, {ux, uz}, {0, uz}, color);
+    m.computeTangents();
+    return m;
+}
+
+MeshData createVolcano(float baseWidth, float baseDepth, float topWidth, float topDepth, float height, const glm::vec3& color) {
+    MeshData m;
+    float bw = baseWidth * 0.5f, bd = baseDepth * 0.5f;
+    float tw = topWidth * 0.5f, td = topDepth * 0.5f;
+    float uvScale = 0.25f;
+
+    glm::vec3 b0(-bw, 0,  bd), b1( bw, 0,  bd), b2( bw, 0, -bd), b3(-bw, 0, -bd);
+    glm::vec3 t0(-tw, height,  td), t1( tw, height,  td), t2( tw, height, -td), t3(-tw, height, -td);
+
+    // Top flat deck
+    pushQuad(m, t0, t1, t2, t3, {0, 1, 0}, {0, 0}, {topWidth * uvScale, 0}, {topWidth * uvScale, topDepth * uvScale}, {0, topDepth * uvScale}, color);
+
+    // 4 sloped banks
+    auto addSlope = [&](const glm::vec3& p0, const glm::vec3& p1, const glm::vec3& p2, const glm::vec3& p3) {
+        glm::vec3 n = safeNormalize(glm::cross(p1 - p0, p3 - p0));
+        float w = glm::length(p1 - p0) * uvScale;
+        float h = glm::length(p3 - p0) * uvScale;
+        pushQuad(m, p0, p1, p2, p3, n, {0, 0}, {w, 0}, {w, h}, {0, h}, color);
+    };
+    addSlope(b0, b1, t1, t0); // +Z
+    addSlope(b1, b2, t2, t1); // +X
+    addSlope(b2, b3, t3, t2); // -Z
+    addSlope(b3, b0, t0, t3); // -X
+
+    m.computeTangents();
+    return m;
+}
+
+MeshData createDiamond(float radius, float height, const glm::vec3& color) {
+    MeshData m;
+    float hh = height * 0.5f;
+    glm::vec3 top(0, hh, 0);
+    glm::vec3 bot(0, -hh, 0);
+    glm::vec3 eq[4] = {{radius, 0, 0}, {0, 0, radius}, {-radius, 0, 0}, {0, 0, -radius}};
+
+    auto pushTri = [&](const glm::vec3& a, const glm::vec3& b, const glm::vec3& c) {
+        glm::vec3 n = safeNormalize(glm::cross(b - a, c - a));
+        uint32_t base = static_cast<uint32_t>(m.vertices.size());
+        m.vertices.push_back({a, n, {0.5f, 1.0f}, {1, 0, 0, 1}, color});
+        m.vertices.push_back({b, n, {0.0f, 0.0f}, {1, 0, 0, 1}, color});
+        m.vertices.push_back({c, n, {1.0f, 0.0f}, {1, 0, 0, 1}, color});
+        m.indices.push_back(base);
+        m.indices.push_back(base + 1);
+        m.indices.push_back(base + 2);
+    };
+
+    for (int i = 0; i < 4; ++i) {
+        int next = (i + 1) % 4;
+        pushTri(top, eq[next], eq[i]);
+        pushTri(bot, eq[i], eq[next]);
+    }
     m.computeTangents();
     return m;
 }

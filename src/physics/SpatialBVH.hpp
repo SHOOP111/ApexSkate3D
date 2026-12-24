@@ -19,6 +19,12 @@ struct AABB {
         max = glm::max(max, other.max);
     }
     glm::vec3 center() const { return (min + max) * 0.5f; }
+    glm::vec3 extent() const { return glm::max(max - min, glm::vec3(0.0f)); }
+    float surfaceArea() const {
+        glm::vec3 e = max - min;
+        if (e.x < 0.0f || e.y < 0.0f || e.z < 0.0f) return 0.0f;
+        return 2.0f * (e.x * e.y + e.y * e.z + e.z * e.x);
+    }
     bool intersectsSphere(const glm::vec3& c, float r) const {
         glm::vec3 clamped = glm::clamp(c, min, max);
         glm::vec3 d = c - clamped;
@@ -56,8 +62,11 @@ public:
 
     RayHit raycast(const glm::vec3& origin, const glm::vec3& dir, float maxDist) const;
     SphereHit querySphere(const glm::vec3& center, float radius) const;
+    // Collects up to maxHits penetrating contacts (useful for resolving corners without jitter)
+    int querySphereMulti(const glm::vec3& center, float radius, SphereHit* outHits, int maxHits) const;
 
     size_t triangleCount() const { return m_tris.size(); }
+    size_t nodeCount() const { return m_nodes.size(); }
 
 private:
     struct Node {
@@ -68,16 +77,19 @@ private:
         uint32_t triCount = 0;
     };
 
-    int buildRecursive(uint32_t start, uint32_t count);
-    void raycastNode(int nodeIdx, const glm::vec3& origin, const glm::vec3& invDir, float maxDist, RayHit& best) const;
-    void sphereNode(int nodeIdx, const glm::vec3& center, float radius, SphereHit& best) const;
+    struct TriBuildInfo {
+        AABB bounds;
+        glm::vec3 centroid{0.0f};
+        uint32_t triIdx = 0;
+    };
 
-    static bool intersectRayAABB(const glm::vec3& origin, const glm::vec3& invDir, const AABB& box, float maxDist);
+    int buildRecursive(std::vector<TriBuildInfo>& infos, uint32_t start, uint32_t count);
+
+    static bool intersectRayAABB(const glm::vec3& origin, const glm::vec3& invDir, const AABB& box, float maxDist, float& outTNear);
     static bool intersectRayTri(const glm::vec3& origin, const glm::vec3& dir, const CollisionTri& tri, float& outT);
     static glm::vec3 closestPointOnTri(const glm::vec3& p, const glm::vec3& a, const glm::vec3& b, const glm::vec3& c);
 
-    std::vector<CollisionTri> m_tris;
-    std::vector<uint32_t> m_triIndices;
+    std::vector<CollisionTri> m_tris; // Reordered in leaf order after build() for cache locality
     std::vector<Node> m_nodes;
 };
 

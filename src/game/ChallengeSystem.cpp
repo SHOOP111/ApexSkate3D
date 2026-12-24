@@ -1,15 +1,17 @@
 #include "game/ChallengeSystem.hpp"
 #include <algorithm>
+#include <cmath>
 
 namespace apex {
 
 void ChallengeSystem::init(const PlayerProfile& profile) {
     m_goals = {
-        {"combo_10k",   "Flow State",        "Land a 10,000+ point single combo", false},
-        {"combo_50k",   "Apex Legend",       "Land a 50,000+ point single combo", false},
-        {"big_air_6m",  "Sky High",          "Reach 6+ meters of air height", false},
-        {"long_grind",  "Rail Baron",        "Grind 20+ meters in a single rail", false},
-        {"skate_hunt",  "S-K-A-T-E Master",  "Collect all 5 S-K-A-T-E letters", false},
+        {"combo_10k",   "Flow State",         "Land a 10,000+ point single combo", false},
+        {"combo_50k",   "Apex Legend",        "Land a 50,000+ point single combo", false},
+        {"big_air_6m",  "Sky High",           "Reach 6+ meters of air height", false},
+        {"long_grind",  "Rail Baron",         "Grind 20+ meters in a single rail", false},
+        {"skate_hunt",  "S-K-A-T-E Master",   "Collect all 5 S-K-A-T-E letters", false},
+        {"golden_tapes","Tape Collector",     "Find all 3 Golden Tapes", false},
         {"gap_hunter",  "Metropolis Explorer","Trigger 3 named world gaps", false}
     };
     for (auto& g : m_goals) {
@@ -23,8 +25,10 @@ void ChallengeSystem::startMode(GameMode mode) {
     m_timeRemaining = (mode == GameMode::TwoMinuteAttack) ? 120.0f : 0.0f;
 }
 
-void ChallengeSystem::update(float dt, const glm::vec3& skaterPos, float peakAir, float grindDist,
+bool ChallengeSystem::update(float dt, const glm::vec3& skaterPos, float peakAir, float grindDist,
                              const TrickSystem& tricks, WorldData& world, PlayerProfile& profile) {
+    if (!std::isfinite(dt) || dt < 0.0f) dt = 0.0f;
+
     if (m_mode == GameMode::TwoMinuteAttack && !m_runFinished) {
         m_timeRemaining = std::max(0.0f, m_timeRemaining - dt);
         if (m_timeRemaining <= 0.0f && !tricks.hasActiveCombo()) {
@@ -36,16 +40,22 @@ void ChallengeSystem::update(float dt, const glm::vec3& skaterPos, float peakAir
     }
 
     // Collectibles pickup check
+    bool pickedUp = false;
     m_skateLettersCollected = 0;
     m_tapesCollected = 0;
     for (auto& c : world.collectibles) {
         if (!c.collected && glm::distance(skaterPos + glm::vec3(0, 0.9f, 0), c.position) < 2.2f) {
             c.collected = true;
+            pickedUp = true;
         }
         if (c.collected) {
             if (c.type == CollectibleType::SkateLetter) m_skateLettersCollected++;
             else m_tapesCollected++;
         }
+    }
+
+    if (m_mode == GameMode::SkateHunt && !m_runFinished && m_skateLettersCollected >= 5) {
+        m_runFinished = true;
     }
 
     // Update profile stats
@@ -67,7 +77,10 @@ void ChallengeSystem::update(float dt, const glm::vec3& skaterPos, float peakAir
     if (peakAir >= 6.0f) markDone("big_air_6m");
     if (grindDist >= 20.0f) markDone("long_grind");
     if (m_skateLettersCollected >= 5) markDone("skate_hunt");
+    if (m_tapesCollected >= 3) markDone("golden_tapes");
     if (profile.discoveredGaps.size() >= 3) markDone("gap_hunter");
+
+    return pickedUp;
 }
 
 const char* ChallengeSystem::medalForScore(int64_t score) const {

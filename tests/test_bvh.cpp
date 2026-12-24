@@ -68,3 +68,38 @@ TEST(SpatialBVHTest, RejectsDegenerateTriangles) {
     bvh.build();
     EXPECT_EQ(bvh.triangleCount(), 0u);
 }
+
+TEST(SpatialBVHTest, MultiContactSphereQueryResolvesCorner) {
+    SpatialBVH bvh;
+    // Wall 1 along X=0 facing +X
+    bvh.addTriangle({0, 0, -5}, {0, 0, 5}, {0, 5, 5}, 0);
+    bvh.addTriangle({0, 0, -5}, {0, 5, 5}, {0, 5, -5}, 0);
+    // Wall 2 along Z=0 facing +Z
+    bvh.addTriangle({-5, 0, 0}, {5, 0, 0}, {5, 5, 0}, 0);
+    bvh.addTriangle({-5, 0, 0}, {5, 5, 0}, {-5, 5, 0}, 0);
+    bvh.build();
+
+    std::vector<SphereHit> contacts;
+    bvh.querySphereMulti({0.25f, 1.5f, 0.25f}, 0.5f, contacts, 8);
+    EXPECT_GE(contacts.size(), 2u);
+
+    bool hasX = false, hasZ = false;
+    for (const auto& c : contacts) {
+        if (std::abs(c.normal.x) > 0.9f) hasX = true;
+        if (std::abs(c.normal.z) > 0.9f) hasZ = true;
+    }
+    EXPECT_TRUE(hasX);
+    EXPECT_TRUE(hasZ);
+}
+
+TEST(SpatialBVHTest, HandlesInvalidAndZeroInputsGracefully) {
+    SpatialBVH bvh;
+    bvh.addTriangle({-5, 0, 5}, {5, 0, 5}, {5, 0, -5}, 2);
+    bvh.build();
+
+    // Zero-length ray direction or negative maxDist should safely miss
+    EXPECT_FALSE(bvh.raycast({0, 2, 0}, {0, 0, 0}, 10.0f).hit);
+    EXPECT_FALSE(bvh.raycast({0, 2, 0}, {0, -1, 0}, -1.0f).hit);
+    EXPECT_FALSE(bvh.querySphere({0, 0.2f, 0}, 0.0f).hit);
+    EXPECT_GT(bvh.nodeCount(), 0u);
+}

@@ -25,10 +25,11 @@ namespace WorldGenerator {
 
 struct WorldBuilder {
     WorldData world;
+    int currentChunk = 0; // Per-district spatial batching for tight AABB frustum culling!
     std::unordered_map<int, size_t> matBatchIndex;
 
     WorldBatch& getBatch(MaterialId mat) {
-        int key = static_cast<int>(mat);
+        int key = currentChunk * 64 + static_cast<int>(mat);
         auto it = matBatchIndex.find(key);
         if (it != matBatchIndex.end()) return world.batches[it->second];
         size_t idx = world.batches.size();
@@ -98,6 +99,12 @@ struct WorldBuilder {
         addGeometry(r, xf, mat, true);
     }
 
+    void addVolcano(const glm::vec3& pos, float baseW, float baseD, float topW, float topD, float height,
+                    MaterialId mat, const glm::vec3& color = glm::vec3(1.0f)) {
+        MeshData v = MeshBuilder::createVolcano(baseW, baseD, topW, topD, height, color);
+        addGeometry(v, glm::translate(glm::mat4(1.0f), pos), mat, true);
+    }
+
     void addRail(const std::string& name, const std::vector<glm::vec3>& pts, bool posts, float groundY, bool isMetal = true) {
         if (pts.size() < 2) return;
         world.rails.push_back({name, pts, isMetal});
@@ -137,26 +144,28 @@ WorldData generateSunsetBayMetropolis() {
     WorldBuilder wb;
 
     // ------------------------------------------------------------------------
-    // Base World Ground (600m x 600m Asphalt City Floor)
+    // Base World Ground (600m x 600m Asphalt City Floor) — Chunk 0
     // ------------------------------------------------------------------------
+    wb.currentChunk = 0;
     {
         MeshData ground = MeshBuilder::createGroundPlane(600.0f, 600.0f, 6.0f, glm::vec3(1.0f));
         wb.addGeometry(ground, glm::mat4(1.0f), MaterialId::AsphaltRoad, true);
     }
 
     // ========================================================================
-    // DISTRICT 0: DOWNTOWN CONCRETE PLAZA (Center: 0, 0, 0)
+    // DISTRICT 0: DOWNTOWN CONCRETE PLAZA (Center: 0, 0, 0) — Chunk 1
     // ========================================================================
+    wb.currentChunk = 1;
     wb.world.districts.push_back({
         "Downtown Concrete Plaza",
-        "Marble ledges, 12-stair handrails, fountain transfer & neon skyline.",
+        "Marble ledges, 10-stair handrails, fountain transfer, rainbow rail & neon skyline.",
         {0.0f, 0.4f, 24.0f}, 0.0f
     });
 
     // Main raised concrete plaza apron
     wb.addBox({0, 0.04f, 0}, {92.0f, 0.08f, 92.0f}, 0.0f, MaterialId::ConcretePlaza);
 
-    // Central marble tiered platform with 12-stair set + dual Hubba ledges + center rail
+    // Central marble tiered platform with 10-stair set + dual Hubba ledges + center rail
     wb.addBox({0, 1.1f, -14.0f}, {22.0f, 2.2f, 14.0f}, 0.0f, MaterialId::MarbleTile);
     {
         MeshData stairs = MeshBuilder::createStairs(12.0f, 2.2f, 6.5f, 10, glm::vec3(0.95f, 0.94f, 0.91f));
@@ -180,11 +189,26 @@ WorldData generateSunsetBayMetropolis() {
     wb.addRamp({ 6.5f, 0.0f, 12.0f},  90.0f, 4.5f, 1.35f, 4.2f, MaterialId::BirchPlywood);
     wb.world.gaps.push_back({"PLAZA FOUNTAIN TRANSFER", {-6.5f, 1.5f, 12.0f}, {6.5f, 1.5f, 12.0f}, 4.5f, 2000});
 
-    // Long street grind rails & manual pads around plaza
+    // Long street grind rails, curved Rainbow Rail & manual pads around plaza
     wb.addRail("Plaza Long Flatbar", {{-22.0f, 0.72f, 18.0f}, {-22.0f, 0.72f, -4.0f}}, true, 0.0f);
     wb.addRail("Plaza Kinked S-Rail", {{22.0f, 0.75f, 20.0f}, {22.0f, 1.15f, 8.0f}, {26.0f, 1.15f, -4.0f}, {26.0f, 0.70f, -16.0f}}, true, 0.0f);
+    {
+        // Curved Rainbow Arch Rail in front of the plaza!
+        std::vector<glm::vec3> rainbowPts;
+        for (int i = 0; i <= 10; ++i) {
+            float t = static_cast<float>(i) / 10.0f;
+            float x = lerpf(-14.0f, 14.0f, t);
+            float y = 0.65f + std::sin(t * PI) * 1.45f;
+            rainbowPts.push_back({x, y, 28.0f});
+        }
+        wb.addRail("Plaza Rainbow Arch", rainbowPts, true, 0.0f);
+    }
     wb.addBox({-28.0f, 0.28f, 6.0f}, {4.5f, 0.56f, 16.0f}, 0.0f, MaterialId::MarbleTile); // Manual pad
     wb.addBox({ 30.0f, 0.28f, 6.0f}, {4.5f, 0.56f, 16.0f}, 0.0f, MaterialId::MarbleTile); // Manual pad
+
+    // Wallride billboard wall on the northwest plaza edge!
+    wb.addBox({-26.0f, 2.5f, -26.0f}, {16.0f, 5.0f, 1.2f}, 0.0f, MaterialId::BrickWall);
+    wb.addBox({-26.0f, 5.2f, -26.0f}, {16.2f, 0.35f, 1.3f}, 0.0f, MaterialId::NeonEmissive, {0.15f, 0.95f, 1.0f}, false);
 
     // Perimeter Quarter-pipes framing the Plaza
     wb.addQuarterPipe({-40.0f, 0.0f, 0.0f},  90.0f, 26.0f, 3.4f, 4.0f, MaterialId::ConcretePlaza);
@@ -199,7 +223,6 @@ WorldData generateSunsetBayMetropolis() {
     for (int i = 0; i < 8; ++i) {
         glm::vec3 ts = towerSpecs[i];
         wb.addBox({ts.x, ts.y * 0.5f, ts.z}, {22.0f, ts.y, 22.0f}, 0.0f, MaterialId::GlassFacade);
-        // Glowing neon crown strip
         glm::vec3 neonCol = (i % 2 == 0) ? glm::vec3(1.0f, 0.22f, 0.65f) : glm::vec3(0.12f, 0.88f, 1.0f);
         wb.addBox({ts.x, ts.y - 2.0f, ts.z}, {22.6f, 1.4f, 22.6f}, 0.0f, MaterialId::NeonEmissive, neonCol, false);
     }
@@ -211,26 +234,35 @@ WorldData generateSunsetBayMetropolis() {
     wb.addStreetLamp({ 30, 0, -26});
 
     // ========================================================================
-    // DISTRICT 1: VENICE POOL & BOWL PARK (Center: -118, 0, -36)
+    // DISTRICT 1: VENICE POOL & BOWL PARK (Center: -118, 0, -36) — Chunk 2
     // ========================================================================
+    wb.currentChunk = 2;
     wb.world.districts.push_back({
         "Venice Pool & Bowl Park",
-        "Deep concrete skate bowls, spine transfers, volcano pyramid & palm boardwalk.",
-        {-96.0f, 0.4f, -36.0f}, -HALF_PI
+        "Deep concrete skate bowls, 360 coping, spine transfers, volcano pyramid & palms.",
+        {-92.0f, 0.4f, -36.0f}, -HALF_PI
     });
 
     // Concrete deck slab around bowls
-    wb.addBox({-118.0f, 0.04f, -36.0f}, {78.0f, 0.08f, 78.0f}, 0.0f, MaterialId::BowlConcrete);
+    wb.addBox({-118.0f, 0.04f, -36.0f}, {84.0f, 0.08f, 84.0f}, 0.0f, MaterialId::BowlConcrete);
 
-    // Big oval concrete bowl (raised above ground on a sculpted concrete deck so no ground z-fighting!)
+    // Big oval concrete bowl (raised above ground on a solid concrete podium!)
     {
         float bowlDeckH = 4.2f;
         MeshData bowl = MeshBuilder::createBowl(15.0f, 11.5f, 3.8f, 4.2f, 36, 12);
         wb.addGeometry(bowl, glm::translate(glm::mat4(1.0f), {-124.0f, bowlDeckH, -36.0f}), MaterialId::BowlConcrete, true);
-        // Roll-up access ramps onto the bowl deck
-        wb.addRamp({-101.0f, 0.0f, -36.0f}, -90.0f, 12.0f, bowlDeckH, 12.0f, MaterialId::BowlConcrete);
-        wb.addRamp({-124.0f, 0.0f, -15.0f},   0.0f, 14.0f, bowlDeckH, 12.0f, MaterialId::BowlConcrete);
-        // Bowl coping grind ring (16-segment closed loop!)
+
+        // Solid exterior skirt walls enclosing the raised bowl deck (no floating saucer!)
+        wb.addBox({-124.0f, bowlDeckH * 0.5f, -50.6f}, {36.4f, bowlDeckH, 0.8f}, 0.0f, MaterialId::ConcretePlaza);
+        wb.addBox({-124.0f, bowlDeckH * 0.5f, -21.4f}, {36.4f, bowlDeckH, 0.8f}, 0.0f, MaterialId::ConcretePlaza);
+        wb.addBox({-142.2f, bowlDeckH * 0.5f, -36.0f}, {0.8f, bowlDeckH, 29.2f}, 0.0f, MaterialId::ConcretePlaza);
+        wb.addBox({-105.8f, bowlDeckH * 0.5f, -36.0f}, {0.8f, bowlDeckH, 29.2f}, 0.0f, MaterialId::ConcretePlaza);
+
+        // Roll-up access ramps onto the bowl deck (FIXED +90 deg so high edge meets bowl at x=-106!)
+        wb.addRamp({-100.0f, 0.0f, -36.0f},  90.0f, 12.0f, bowlDeckH, 12.0f, MaterialId::BowlConcrete);
+        wb.addRamp({-124.0f, 0.0f, -15.5f},   0.0f, 14.0f, bowlDeckH, 12.0f, MaterialId::BowlConcrete);
+
+        // Bowl coping grind ring (24-segment closed loop for endless 360° grinds!)
         std::vector<glm::vec3> copingPts;
         for (int i = 0; i <= 24; ++i) {
             float a = (static_cast<float>(i) / 24.0f) * TWO_PI;
@@ -238,6 +270,10 @@ WorldData generateSunsetBayMetropolis() {
         }
         wb.addRail("Venice Bowl Coping", copingPts, false, 0.0f, true);
     }
+
+    // Venice Volcano Pyramid obstacle!
+    wb.addVolcano({-96.0f, 0.0f, -14.0f}, 12.0f, 12.0f, 3.6f, 3.6f, 2.3f, MaterialId::BowlConcrete);
+    wb.world.gaps.push_back({"VENICE VOLCANO FLY", {-96.0f, 2.5f, -8.5f}, {-96.0f, 2.5f, -19.5f}, 4.5f, 1900});
 
     // Spine transfer (two back-to-back quarter-pipes)
     wb.addQuarterPipe({-112.0f, 0.0f, -64.0f},   0.0f, 14.0f, 3.2f, 3.8f, MaterialId::BowlConcrete);
@@ -247,14 +283,15 @@ WorldData generateSunsetBayMetropolis() {
     // Palm trees & warm sunset lights around Venice Park
     for (int i = 0; i < 6; ++i) {
         float ang = static_cast<float>(i) * 60.0f * DEG2RAD;
-        wb.addPalmTree({-118.0f + std::cos(ang) * 42.0f, 0.0f, -36.0f + std::sin(ang) * 42.0f}, 9.5f + (i % 2) * 2.0f);
+        wb.addPalmTree({-118.0f + std::cos(ang) * 44.0f, 0.0f, -36.0f + std::sin(ang) * 44.0f}, 9.5f + (i % 2) * 2.0f);
     }
     wb.addStreetLamp({-100.0f, 0.0f, -12.0f}, {1.0f, 0.62f, 0.35f});
     wb.addStreetLamp({-144.0f, 0.0f, -58.0f}, {1.0f, 0.62f, 0.35f});
 
     // ========================================================================
-    // DISTRICT 2: X-GAMES MEGA-RAMP ARENA (Center: 132, 0, -65)
+    // DISTRICT 2: X-GAMES MEGA-RAMP ARENA (Center: 132, 0, -65) — Chunk 3
     // ========================================================================
+    wb.currentChunk = 3;
     wb.world.districts.push_back({
         "X-Games Mega-Ramp Arena",
         "22m drop-in tower, 20m canyon gap jump & colossal 11m vert quarter-pipe!",
@@ -283,12 +320,13 @@ WorldData generateSunsetBayMetropolis() {
     wb.addStreetLamp({150.0f, 0.0f, -135.0f}, {0.85f, 0.94f, 1.0f}, 18.0f);
 
     // ========================================================================
-    // DISTRICT 3: INDUSTRIAL DOCKYARD (Center: 115, 0, 115)
+    // DISTRICT 3: INDUSTRIAL DOCKYARD (Center: 115, 0, 115) — Chunk 4
     // ========================================================================
+    wb.currentChunk = 4;
     wb.world.districts.push_back({
         "Industrial Dockyard",
         "Shipping container rooftop bridges, kinked steel rails & crane leaps.",
-        {86.0f, 0.4f, 115.0f}, -HALF_PI
+        {86.0f, 0.4f, 115.0f}, HALF_PI // FIXED: +HALF_PI faces +X directly into the Dockyard!
     });
 
     wb.addBox({115.0f, 0.04f, 115.0f}, {86.0f, 0.08f, 86.0f}, 0.0f, MaterialId::ConcretePlaza);
@@ -315,8 +353,9 @@ WorldData generateSunsetBayMetropolis() {
     wb.addStreetLamp({135.0f, 0.0f, 95.0f},  {1.0f, 0.55f, 0.22f}, 11.0f);
 
     // ========================================================================
-    // DISTRICT 4: SUNSET BOULEVARD HILL BOMB (Center: -135, 0, 120)
+    // DISTRICT 4: SUNSET BOULEVARD HILL BOMB (Center: -135, 0, 120) — Chunk 5
     // ========================================================================
+    wb.currentChunk = 5;
     wb.world.districts.push_back({
         "Sunset Boulevard Hill Bomb",
         "High-speed downhill boulevard with speed pads, street kickers & curb rails.",
@@ -335,12 +374,14 @@ WorldData generateSunsetBayMetropolis() {
 
     // Catcher quarter-pipe at the bottom of the hill bomb
     wb.addQuarterPipe({-135.0f, 0.0f, 52.0f}, 0.0f, 26.0f, 6.0f, 6.5f, MaterialId::ConcretePlaza);
+    wb.world.gaps.push_back({"SUNSET HILL LAUNCH", {-135.0f, 3.0f, 92.0f}, {-135.0f, 7.0f, 54.0f}, 7.0f, 3000});
     wb.addStreetLamp({-147.0f, 8.0f, 150.0f}, {1.0f, 0.45f, 0.75f}, 10.0f);
     wb.addStreetLamp({-123.0f, 4.0f, 115.0f}, {0.25f, 0.85f, 1.0f}, 10.0f);
 
     // ========================================================================
-    // DISTRICT 5: VERT HALFPIPE & STREET LEAGUE ARENA (Center: 0, 0, -145)
+    // DISTRICT 5: VERT HALFPIPE & STREET LEAGUE ARENA (Center: 0, 0, -145) — Chunk 6
     // ========================================================================
+    wb.currentChunk = 6;
     wb.world.districts.push_back({
         "Vert Halfpipe & Street Arena",
         "Competition 5m vert halfpipe, euro-gap funbox & pro street rails.",
@@ -352,6 +393,7 @@ WorldData generateSunsetBayMetropolis() {
     // Pro 5m Vert Halfpipe (facing each other along X)
     wb.addQuarterPipe({-26.0f, 0.0f, -150.0f},  90.0f, 22.0f, 5.0f, 5.2f, MaterialId::BirchPlywood);
     wb.addQuarterPipe({ -4.0f, 0.0f, -150.0f}, -90.0f, 22.0f, 5.0f, 5.2f, MaterialId::BirchPlywood);
+    wb.world.gaps.push_back({"HALFPIPE CHANNEL TRANSFER", {-15.0f, 5.5f, -142.0f}, {-15.0f, 5.5f, -158.0f}, 5.5f, 2200});
 
     // Street League Funbox + A-Frame Rail on the east side
     wb.addBox({22.0f, 0.85f, -148.0f}, {8.0f, 1.7f, 8.0f}, 0.0f, MaterialId::ConcretePlaza);
@@ -369,7 +411,7 @@ WorldData generateSunsetBayMetropolis() {
     wb.addStreetLamp({ 30.0f, 0.0f, -128.0f}, {1.0f, 0.35f, 0.85f}, 11.0f);
 
     // ========================================================================
-    // COLLECTIBLES: S-K-A-T-E Letters + Golden Tapes across the Metropolis!
+    // COLLECTIBLES: S-K-A-T-E Letters + 3 Golden Tapes across the Metropolis!
     // ========================================================================
     wb.world.collectibles = {
         {"letter_S", "S", CollectibleType::SkateLetter, {  0.0f, 3.6f,  -7.0f}, false}, // Above Downtown 10-stair
@@ -378,10 +420,11 @@ WorldData generateSunsetBayMetropolis() {
         {"letter_T", "T", CollectibleType::SkateLetter, { 125.0f, 7.6f, 105.0f}, false}, // Dockyard container top
         {"letter_E", "E", CollectibleType::SkateLetter, {  22.0f, 3.8f, -148.0f}, false}, // Street League Funbox
         {"tape_1",   "GOLDEN TAPE", CollectibleType::GoldenTape, {  0.0f, 3.2f,  12.0f}, false}, // Plaza Fountain
-        {"tape_2",   "GOLDEN TAPE", CollectibleType::GoldenTape, {-135.0f, 8.5f, 52.0f}, false}  // Hill Bomb Quarter Lip
+        {"tape_2",   "GOLDEN TAPE", CollectibleType::GoldenTape, {-135.0f, 8.5f, 52.0f}, false}, // Hill Bomb Quarter Lip
+        {"tape_3",   "GOLDEN TAPE", CollectibleType::GoldenTape, {-96.0f, 4.2f, -14.0f}, false}  // Venice Volcano Peak
     };
 
-    // Build accelerated Spatial BVH over all world collision triangles
+    // Build accelerated SAH Spatial BVH over all world collision triangles
     wb.world.bvh.build();
 
     return std::move(wb.world);

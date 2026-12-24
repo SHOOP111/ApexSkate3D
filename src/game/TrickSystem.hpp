@@ -25,6 +25,7 @@ struct TrickEntry {
 };
 
 struct ComboBannerEvent {
+    uint64_t id = 0;
     std::string text;
     int64_t points = 0;
     bool isBail = false;
@@ -44,6 +45,8 @@ public:
     void addContinuousPoints(float pointsPerSec, float dt);
     // Add a spin bonus (180, 360, 540, 720, 900, 1080) to the latest air trick
     void applyAirSpinBonus(int spinDegrees, bool frontside);
+    // Award big air height bonus on huge jumps
+    void applyAirHeightBonus(float peakAirMeters);
     // Trigger a named world gap
     void triggerGap(const std::string& gapName, int bonusPoints);
 
@@ -51,6 +54,9 @@ public:
     int64_t bankCombo(bool cleanLanding = true);
     // Bail -> wipes active combo & drains Apex Flow
     void bailCombo();
+
+    // Consume newly banked combo score & trick count since last poll (for audio/VFX/career stats)
+    bool consumeRecentBank(int64_t& outScore, int& outTrickCount);
 
     // Lookup flip / grab / grind names by directional input
     static TrickEntry lookupFlipTrick(int dirX, int dirZ, bool specialReady);
@@ -85,6 +91,11 @@ private:
     std::unordered_map<std::string, int> m_repeatCount;
     std::string m_latestTrickName;
     std::vector<ComboBannerEvent> m_banners;
+    uint64_t m_nextBannerId = 1;
+    int64_t m_recentBankedScore = 0;
+    int m_recentBankedTricks = 0;
+
+    void pushBanner(const std::string& text, int64_t points, bool isBail, bool isGap, bool isSpecial, float duration);
 };
 
 } // namespace apex

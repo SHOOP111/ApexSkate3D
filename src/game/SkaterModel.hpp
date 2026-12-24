@@ -24,6 +24,7 @@ private:
     int m_headMesh = -1;
     int m_shoeMesh = -1;
     int m_capBrimMesh = -1;
+    int m_shadowDiscMesh = -1;
 };
 
 } // namespace apex

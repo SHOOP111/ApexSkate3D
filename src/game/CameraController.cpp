@@ -11,6 +11,11 @@ void CameraController::reset(const glm::vec3& targetPos, const glm::vec3& forwar
     m_lookAt = targetPos + glm::vec3(0.0f, 1.1f, 0.0f);
     m_orbitYaw = std::atan2(m_smoothForward.x, m_smoothForward.z);
     m_orbitPitch = 0.22f;
+    m_shakeIntensity = 0.0f;
+}
+
+void CameraController::addShake(float intensity) {
+    m_shakeIntensity = clampf(std::max(m_shakeIntensity, intensity), 0.0f, 1.0f);
 }
 
 void CameraController::cycleMode() {
@@ -30,7 +35,13 @@ const char* CameraController::modeName() const {
 
 void CameraController::update(float dt, const glm::vec3& targetPos, const glm::vec3& targetForward,
                               const glm::vec3& targetVel, SkaterState state, float baseFovDeg,
-                              float mouseDeltaX, float mouseDeltaY, float droneForward, float droneRight, float droneUp) {
+                              float mouseDeltaX, float mouseDeltaY, float droneForward, float droneRight, float droneUp,
+                              const SpatialBVH* bvh) {
+    if (!std::isfinite(dt) || dt <= 0.0f) return;
+
+    m_shakePhase += dt * 45.0f;
+    m_shakeIntensity = std::max(0.0f, m_shakeIntensity - dt * 2.8f);
+
     float speed = glm::length(targetVel);
     float speedFrac = clampf(speed / 32.0f, 0.0f, 1.0f);
 
@@ -39,7 +50,7 @@ void CameraController::update(float dt, const glm::vec3& targetPos, const glm::v
         m_orbitPitch = clampf(m_orbitPitch - mouseDeltaY * 0.004f, -1.35f, 1.35f);
         glm::vec3 fwd(std::sin(m_orbitYaw) * std::cos(m_orbitPitch), std::sin(m_orbitPitch), std::cos(m_orbitYaw) * std::cos(m_orbitPitch));
         glm::vec3 right = safeNormalize(glm::cross(fwd, glm::vec3(0, 1, 0)));
-        float moveSpd = 18.0f * dt;
+        float moveSpd = 22.0f * dt;
         m_pos += fwd * (droneForward * moveSpd) + right * (droneRight * moveSpd) + glm::vec3(0, droneUp * moveSpd, 0);
         m_lookAt = m_pos + fwd * 5.0f;
         m_currentFov = dampf(m_currentFov, baseFovDeg, 8.0f, dt);
@@ -55,8 +66,20 @@ void CameraController::update(float dt, const glm::vec3& targetPos, const glm::v
             std::sin(m_orbitPitch) * dist + 0.9f,
             std::cos(m_orbitYaw) * std::cos(m_orbitPitch) * dist
         );
-        m_pos = dampVec3(m_pos, targetPos + offset, 12.0f, dt);
-        m_lookAt = dampVec3(m_lookAt, targetPos + glm::vec3(0, 1.0f, 0), 14.0f, dt);
+        glm::vec3 desiredPos = targetPos + offset;
+        glm::vec3 desiredLook = targetPos + glm::vec3(0, 1.0f, 0);
+        if (bvh) {
+            glm::vec3 toCam = desiredPos - desiredLook;
+            float len = glm::length(toCam);
+            if (len > 0.2f) {
+                RayHit hit = bvh->raycast(desiredLook, toCam / len, len);
+                if (hit.hit && hit.distance > 0.6f) {
+                    desiredPos = desiredLook + (toCam / len) * (hit.distance - 0.35f);
+                }
+            }
+        }
+        m_pos = dampVec3(m_pos, desiredPos, 12.0f, dt);
+        m_lookAt = dampVec3(m_lookAt, desiredLook, 14.0f, dt);
         m_currentFov = dampf(m_currentFov, baseFovDeg, 8.0f, dt);
         return;
     }
@@ -85,6 +108,19 @@ void CameraController::update(float dt, const glm::vec3& targetPos, const glm::v
         desiredPos = targetPos - m_smoothForward * dist + glm::vec3(0.0f, height, 0.0f);
     }
 
+    // Camera-vs-world collision raycast (prevents clipping through concrete walls & bowls!)
+    if (bvh) {
+        glm::vec3 anchor = targetPos + glm::vec3(0.0f, 1.15f, 0.0f);
+        glm::vec3 toCam = desiredPos - anchor;
+        float camDist = glm::length(toCam);
+        if (camDist > 0.25f) {
+            RayHit hit = bvh->raycast(anchor, toCam / camDist, camDist);
+            if (hit.hit && hit.distance > 0.5f) {
+                desiredPos = anchor + (toCam / camDist) * std::max(0.55f, hit.distance - 0.35f);
+            }
+        }
+    }
+
     if (desiredPos.y < 0.35f) desiredPos.y = 0.35f;
 
     m_pos = dampVec3(m_pos, desiredPos, 8.5f, dt);
@@ -93,7 +129,16 @@ void CameraController::update(float dt, const glm::vec3& targetPos, const glm::v
 }
 
 glm::mat4 CameraController::viewMatrix() const {
-    return glm::lookAt(m_pos, m_lookAt, glm::vec3(0, 1, 0));
+    glm::vec3 shakeOffset(0.0f);
+    if (m_shakeIntensity > 0.005f) {
+        float amp = m_shakeIntensity * m_shakeIntensity * 0.22f;
+        shakeOffset = glm::vec3(
+            std::sin(m_shakePhase * 1.1f) * amp,
+            std::cos(m_shakePhase * 1.7f) * amp,
+            std::sin(m_shakePhase * 0.7f) * amp * 0.5f
+        );
+    }
+    return glm::lookAt(m_pos + shakeOffset, m_lookAt + shakeOffset * 0.35f, glm::vec3(0, 1, 0));
 }
 
 glm::mat4 CameraController::projMatrix(float aspect) const {

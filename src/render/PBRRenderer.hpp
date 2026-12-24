@@ -5,10 +5,12 @@
 #include "render/MeshBuilder.hpp"
 #include "render/ProceduralTextures.hpp"
 #include "render/ParticleSystem.hpp"
+#include "physics/SpatialBVH.hpp"
 #include "core/ProfileSave.hpp"
 #include <glm/glm.hpp>
 #include <vector>
 #include <array>
+#include <utility>
 
 namespace apex {
 
@@ -21,6 +23,7 @@ struct GpuMesh {
     glm::vec3 tint{1.0f};
     glm::vec3 emissiveColor{0.0f};
     float emissiveStrength = 0.0f;
+    AABB localBounds;
 };
 
 struct DrawCommand {
@@ -64,6 +67,8 @@ public:
 
     glm::vec3 sunDirection() const { return m_sunDir; }
     glm::vec3 sunColor() const { return m_sunColor; }
+    int lastVisibleDrawCalls() const { return m_lastVisibleDraws; }
+    int lastCulledDrawCalls() const { return m_lastCulledDraws; }
 
 private:
     struct MaterialTextures {
@@ -78,15 +83,22 @@ private:
     void initProceduralMaterials();
     void computeSunAndSky(float timeOfDay);
     void computeCascadeMatrices(const glm::mat4& view, const glm::mat4& proj);
+    void extractFrustumPlanes(const glm::mat4& viewProj);
+    bool isBoxInFrustum(const AABB& worldBox) const;
+    static AABB transformAABB(const AABB& local, const glm::mat4& m);
 
     int m_width = 1280;
     int m_height = 720;
 
-    // Materials
+    // Materials & meshes
     std::array<MaterialTextures, static_cast<size_t>(MaterialId::Count)> m_materials{};
     std::vector<GpuMesh> m_meshes;
     std::vector<DrawCommand> m_drawQueue;
     std::vector<PointLight> m_pointLights;
+    std::vector<std::pair<float, int>> m_lightOrder;
+    std::array<glm::vec4, kMaxPointLights> m_lightPosRadBuf{};
+    std::array<glm::vec4, kMaxPointLights> m_lightColIntBuf{};
+    std::array<glm::vec4, 6> m_frustumPlanes{};
 
     // Frame state
     glm::mat4 m_view{1.0f};
@@ -95,6 +107,8 @@ private:
     GraphicsSettings m_settings{};
     float m_time = 0.0f;
     float m_speedFactor = 0.0f;
+    int m_lastVisibleDraws = 0;
+    int m_lastCulledDraws = 0;
 
     // Sun & Sky
     glm::vec3 m_sunDir{0.5f, 0.5f, 0.5f};

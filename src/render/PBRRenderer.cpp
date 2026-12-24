@@ -1,6 +1,7 @@
 #include "render/PBRRenderer.hpp"
 #include "core/MathUtils.hpp"
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/matrix_inverse.hpp>
 #include <iostream>
 #include <cmath>
 #include <algorithm>
@@ -35,6 +36,7 @@ layout(location = 3) in vec4 aTangent;
 layout(location = 4) in vec3 aColor;
 
 uniform mat4 uModel;
+uniform mat3 uNormalMatrix;
 uniform mat4 uView;
 uniform mat4 uProj;
 
@@ -48,9 +50,8 @@ out float vViewDepth;
 void main() {
     vec4 world = uModel * vec4(aPos, 1.0);
     vWorldPos = world.xyz;
-    mat3 normalMat = transpose(inverse(mat3(uModel)));
-    vNormal = normalize(normalMat * aNormal);
-    vTangent = vec4(normalize(normalMat * aTangent.xyz), aTangent.w);
+    vNormal = normalize(uNormalMatrix * aNormal);
+    vTangent = vec4(normalize(uNormalMatrix * aTangent.xyz), aTangent.w);
     vUV = aUV;
     vColor = aColor;
     vec4 viewPos = uView * world;
@@ -110,6 +111,11 @@ const vec2 poissonDisk[9] = vec2[](
     vec2(-0.181,  0.884)
 );
 
+float interleavedGradientNoise(vec2 screenPos) {
+    vec3 magic = vec3(0.06711056, 0.00583715, 52.9829189);
+    return fract(magic.z * fract(dot(screenPos, magic.xy)));
+}
+
 float distributionGGX(vec3 N, vec3 H, float roughness) {
     float a = roughness * roughness;
     float a2 = a * a;
@@ -144,7 +150,7 @@ float computeShadow(vec3 worldPos, vec3 N, vec3 L) {
     if (vViewDepth < uCascadeSplits.x) layer = 0;
     else if (vViewDepth < uCascadeSplits.y) layer = 1;
 
-    float normalBias = (layer == 0) ? 0.04 : ((layer == 1) ? 0.12 : 0.28);
+    float normalBias = (layer == 0) ? 0.035 : ((layer == 1) ? 0.11 : 0.26);
     vec4 lsPos = uLightSpace[layer] * vec4(worldPos + N * normalBias, 1.0);
     vec3 projCoords = lsPos.xyz / lsPos.w;
     projCoords = projCoords * 0.5 + 0.5;
@@ -152,12 +158,20 @@ float computeShadow(vec3 worldPos, vec3 N, vec3 L) {
         return 1.0;
     }
 
-    float bias = max(0.0018 * (1.0 - max(dot(N, L), 0.0)), 0.0004);
+    float bias = max(0.0016 * (1.0 - max(dot(N, L), 0.0)), 0.00035);
     float texelSize = 1.0 / 2048.0;
-    float spread = (layer == 0) ? 1.5 : ((layer == 1) ? 1.8 : 2.2);
+    float spread = (layer == 0) ? 1.55 : ((layer == 1) ? 1.85 : 2.3);
+
+    // Per-pixel rotated Poisson disk eliminates PCF banding!
+    float angle = interleavedGradientNoise(gl_FragCoord.xy) * 6.2831853;
+    float sa = sin(angle);
+    float ca = cos(angle);
+    mat2 rot = mat2(ca, -sa, sa, ca);
+
     float shadow = 0.0;
     for (int i = 0; i < 9; ++i) {
-        float pcfDepth = texture(uShadowMaps, vec3(projCoords.xy + poissonDisk[i] * texelSize * spread, float(layer))).r;
+        vec2 offset = (rot * poissonDisk[i]) * texelSize * spread;
+        float pcfDepth = texture(uShadowMaps, vec3(projCoords.xy + offset, float(layer))).r;
         shadow += (projCoords.z - bias > pcfDepth) ? 0.0 : 1.0;
     }
     return shadow / 9.0;
@@ -190,12 +204,16 @@ void main() {
     roughness = mix(roughness, 0.07, wetMask * 0.78);
     albedo *= mix(1.0, 0.72, wetMask * 0.5);
 
-    // Tangent-space normal mapping
-    vec3 T = normalize(vTangent.xyz - geomN * dot(geomN, vTangent.xyz));
-    vec3 B = cross(geomN, T) * vTangent.w;
-    mat3 TBN = mat3(T, B, geomN);
-    vec3 mapN = texture(uNormalMap, vUV).xyz * 2.0 - 1.0;
-    vec3 N = normalize(TBN * mapN);
+    // NaN-safe Tangent-space normal mapping
+    vec3 orthoT = vTangent.xyz - geomN * dot(geomN, vTangent.xyz);
+    vec3 N = geomN;
+    if (dot(orthoT, orthoT) > 1e-6) {
+        vec3 T = normalize(orthoT);
+        vec3 B = cross(geomN, T) * vTangent.w;
+        mat3 TBN = mat3(T, B, geomN);
+        vec3 mapN = texture(uNormalMap, vUV).xyz * 2.0 - 1.0;
+        N = normalize(TBN * mapN);
+    }
 
     vec3 V = normalize(uCamPos - vWorldPos);
     vec3 F0 = mix(vec3(0.04), albedo, metallic);
@@ -224,12 +242,13 @@ void main() {
         vec3 lPos = uPointLightPosRad[i].xyz;
         float lRad = uPointLightPosRad[i].w;
         vec3 toL = lPos - vWorldPos;
-        float dist = length(toL);
-        if (dist < lRad) {
-            vec3 L = toL / max(dist, 0.001);
+        float dist2 = dot(toL, toL);
+        if (dist2 < lRad * lRad) {
+            float dist = sqrt(max(dist2, 1e-6));
+            vec3 L = toL / dist;
             vec3 H = normalize(V + L);
             float att = clamp(1.0 - (dist / lRad), 0.0, 1.0);
-            att = att * att / (1.0 + 0.08 * dist * dist);
+            att = att * att / (1.0 + 0.08 * dist2);
             float NdotL = max(dot(N, L), 0.0);
             if (NdotL > 0.0) {
                 float NDF = distributionGGX(N, H, roughness);
@@ -258,7 +277,7 @@ void main() {
 
     // Atmospheric distance aerial perspective fog
     float dist = length(uCamPos - vWorldPos);
-    float fogFactor = 1.0 - exp(-pow(dist * 0.0019, 1.65));
+    float fogFactor = 1.0 - exp(-pow(dist * 0.0018, 1.65));
     vec3 fogColor = mix(uSkyHorizon, uSkyZenith, 0.22);
     color = mix(color, fogColor, clamp(fogFactor, 0.0, 0.85));
 
@@ -272,7 +291,7 @@ out vec2 vUV;
 void main() {
     vec2 pos = vec2((gl_VertexID == 1) ? 3.0 : -1.0, (gl_VertexID == 2) ? 3.0 : -1.0);
     vUV = pos * 0.5 + 0.5;
-    gl_Position = vec4(pos, 0.9999, 1.0);
+    gl_Position = vec4(pos, 1.0, 1.0);
 }
 )GLSL";
 
@@ -326,7 +345,7 @@ void main() {
 
     // Horizon atmospheric glow
     float horizonGlow = pow(1.0 - abs(dir.y), 6.0);
-    col += uSunColor * horizonGlow * (0.28 * (1.0 - uNightFactor));
+    col += uSunColor * horizonGlow * (0.30 * (1.0 - uNightFactor));
 
     // Mie sun scattering halo & crisp sun disk
     float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
@@ -354,6 +373,15 @@ void main() {
         }
     }
 
+    // Shimmering distant ocean below horizon!
+    if (dir.y < 0.0) {
+        vec3 oceanBase = mix(uSkyHorizon * 0.32, vec3(0.02, 0.06, 0.12), clamp(-dir.y * 4.0, 0.0, 1.0));
+        float wave = noise(dir.xz / (abs(dir.y) + 0.08) * 2.5 + vec2(uTime * 0.35, uTime * 0.18));
+        float sunGlint = pow(max(dot(normalize(vec3(dir.x, abs(dir.y) + wave * 0.06, dir.z)), normalize(uSunDir)), 0.0), 48.0);
+        oceanBase += uSunColor * sunGlint * 1.25 * (1.0 - uNightFactor * 0.7);
+        col = mix(col, oceanBase, smoothstep(0.0, -0.04, dir.y));
+    }
+
     FragColor = vec4(col, 1.0);
 }
 )GLSL";
@@ -365,12 +393,17 @@ out vec4 FragColor;
 
 uniform sampler2D uDepthTex;
 uniform vec2 uTexelSize;
+uniform vec2 uNearFar;
 
 float linearizeDepth(float d) {
     float z = d * 2.0 - 1.0;
-    float near = 0.15;
-    float far = 850.0;
+    float near = uNearFar.x;
+    float far = uNearFar.y;
     return (2.0 * near * far) / (far + near - z * (far - near));
+}
+
+float ign(vec2 p) {
+    return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
 }
 
 void main() {
@@ -380,23 +413,29 @@ void main() {
         return;
     }
     float z = linearizeDepth(centerD);
-    float radius = clamp(10.0 / max(z, 1.0), 1.5, 8.0);
+    float radius = clamp(10.0 / max(z, 1.0), 1.5, 8.5);
 
     const vec2 dirs[8] = vec2[](
-        vec2(1, 0), vec2(-1, 0), vec2(0, 1), vec2(0, -1),
+        vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0),
         vec2(0.707, 0.707), vec2(-0.707, 0.707), vec2(0.707, -0.707), vec2(-0.707, -0.707)
     );
 
+    float angle = ign(gl_FragCoord.xy) * 6.2831853;
+    float sa = sin(angle);
+    float ca = cos(angle);
+    mat2 rot = mat2(ca, -sa, sa, ca);
+
     float occ = 0.0;
     for (int i = 0; i < 8; ++i) {
-        vec2 uv = vUV + dirs[i] * uTexelSize * radius;
+        float ringScale = (i < 4) ? 0.6 : 1.0;
+        vec2 uv = vUV + (rot * dirs[i]) * uTexelSize * (radius * ringScale);
         float sampleZ = linearizeDepth(texture(uDepthTex, uv).r);
         float diff = z - sampleZ;
         if (diff > 0.04 && diff < 2.2) {
             occ += smoothstep(2.2, 0.04, diff);
         }
     }
-    float ao = 1.0 - clamp((occ / 8.0) * 0.65, 0.0, 0.65);
+    float ao = 1.0 - clamp((occ / 8.0) * 0.62, 0.0, 0.62);
     FragColor = vec4(ao, ao, ao, 1.0);
 }
 )GLSL";
@@ -417,6 +456,8 @@ void main() {
     c += texture(uSrcTex, vUV + vec2(-uTexelSize.x,  uTexelSize.y)).rgb * 0.1875;
     c += texture(uSrcTex, vUV + vec2( uTexelSize.x,  uTexelSize.y)).rgb * 0.1875;
     if (uFirstPass == 1) {
+        // Clamp extreme fireflies before threshold so bloom stays clean
+        c = min(c, vec3(24.0));
         float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
         float soft = smoothstep(0.95, 2.2, lum);
         c *= soft;
@@ -473,58 +514,81 @@ vec3 acesToneMap(vec3 x) {
     return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
 }
 
-vec3 sampleHdr(vec2 uv) {
-    vec3 col = texture(uSceneTex, uv).rgb;
-    if (uEnableSSAO == 1) {
-        float ao = texture(uSsaoTex, uv).r;
-        col *= ao;
-    }
-    if (uEnableBloom == 1) {
-        col += texture(uBloomTex, uv).rgb * uBloomIntensity;
-    }
-    return col;
+float luma(vec3 c) {
+    return dot(c, vec3(0.299, 0.587, 0.114));
 }
 
 void main() {
     vec2 centered = vUV - 0.5;
     float dist2 = dot(centered, centered);
 
+    // Sample low-frequency SSAO (with 4-tap bilateral-friendly smoothing) and Bloom ONCE per pixel!
+    float ao = 1.0;
+    if (uEnableSSAO == 1) {
+        vec2 sOff = uTexelSize * 1.5;
+        ao = (texture(uSsaoTex, vUV + vec2(-sOff.x, -sOff.y)).r +
+              texture(uSsaoTex, vUV + vec2( sOff.x, -sOff.y)).r +
+              texture(uSsaoTex, vUV + vec2(-sOff.x,  sOff.y)).r +
+              texture(uSsaoTex, vUV + vec2( sOff.x,  sOff.y)).r) * 0.25;
+    }
+    vec3 bloom = (uEnableBloom == 1) ? (texture(uBloomTex, vUV).rgb * uBloomIntensity) : vec3(0.0);
+
     // Subtle speed chromatic aberration when bombing hills or flying off mega-ramps
-    float ca = uSpeedFactor * 0.0045 * dist2;
-    vec3 hdr;
+    float ca = uSpeedFactor * 0.0042 * dist2;
+    vec3 scene;
     if (ca > 0.0001) {
-        hdr.r = sampleHdr(vUV + centered * ca).r;
-        hdr.g = sampleHdr(vUV).g;
-        hdr.b = sampleHdr(vUV - centered * ca).b;
+        scene.r = texture(uSceneTex, vUV + centered * ca).r;
+        scene.g = texture(uSceneTex, vUV).g;
+        scene.b = texture(uSceneTex, vUV - centered * ca).b;
     } else {
-        hdr = sampleHdr(vUV);
+        scene = texture(uSceneTex, vUV).rgb;
     }
 
-    // Simple edge-aware FXAA in linear space
+    vec3 mapped = acesToneMap((scene * ao + bloom) * uExposure);
+
+    // Directional LDR FXAA (sharp edges without HDR bloom halos!)
     if (uEnableFXAA == 1) {
-        vec3 n = sampleHdr(vUV + vec2(0.0, uTexelSize.y));
-        vec3 s = sampleHdr(vUV - vec2(0.0, uTexelSize.y));
-        vec3 e = sampleHdr(vUV + vec2(uTexelSize.x, 0.0));
-        vec3 w = sampleHdr(vUV - vec2(uTexelSize.x, 0.0));
-        float lM = dot(hdr, vec3(0.299, 0.587, 0.114));
-        float lMin = min(lM, min(min(dot(n, vec3(0.299, 0.587, 0.114)), dot(s, vec3(0.299, 0.587, 0.114))),
-                                 min(dot(e, vec3(0.299, 0.587, 0.114)), dot(w, vec3(0.299, 0.587, 0.114)))));
-        float lMax = max(lM, max(max(dot(n, vec3(0.299, 0.587, 0.114)), dot(s, vec3(0.299, 0.587, 0.114))),
-                                 max(dot(e, vec3(0.299, 0.587, 0.114)), dot(w, vec3(0.299, 0.587, 0.114)))));
-        float contrast = lMax - lMin;
-        if (contrast > max(0.05, lMax * 0.12)) {
-            hdr = mix(hdr, (n + s + e + w) * 0.25, 0.45);
+        vec3 rgbNW = acesToneMap((texture(uSceneTex, vUV + vec2(-uTexelSize.x, -uTexelSize.y)).rgb * ao + bloom) * uExposure);
+        vec3 rgbNE = acesToneMap((texture(uSceneTex, vUV + vec2( uTexelSize.x, -uTexelSize.y)).rgb * ao + bloom) * uExposure);
+        vec3 rgbSW = acesToneMap((texture(uSceneTex, vUV + vec2(-uTexelSize.x,  uTexelSize.y)).rgb * ao + bloom) * uExposure);
+        vec3 rgbSE = acesToneMap((texture(uSceneTex, vUV + vec2( uTexelSize.x,  uTexelSize.y)).rgb * ao + bloom) * uExposure);
+
+        float lM  = luma(mapped);
+        float lNW = luma(rgbNW);
+        float lNE = luma(rgbNE);
+        float lSW = luma(rgbSW);
+        float lSE = luma(rgbSE);
+
+        float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
+        float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
+
+        if ((lMax - lMin) > max(0.04, lMax * 0.125)) {
+            vec2 dir;
+            dir.x = -((lNW + lNE) - (lSW + lSE));
+            dir.y =  ((lNW + lSW) - (lNE + lSE));
+            float dirReduce = max((lNW + lNE + lSW + lSE) * 0.03125, 1.0 / 128.0);
+            float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
+            dir = clamp(dir * rcpDirMin, vec2(-8.0), vec2(8.0)) * uTexelSize;
+
+            vec3 rgbA = 0.5 * (
+                acesToneMap((texture(uSceneTex, vUV + dir * (1.0 / 3.0 - 0.5)).rgb * ao + bloom) * uExposure) +
+                acesToneMap((texture(uSceneTex, vUV + dir * (2.0 / 3.0 - 0.5)).rgb * ao + bloom) * uExposure)
+            );
+            vec3 rgbB = rgbA * 0.5 + 0.25 * (
+                acesToneMap((texture(uSceneTex, vUV + dir * -0.5).rgb * ao + bloom) * uExposure) +
+                acesToneMap((texture(uSceneTex, vUV + dir *  0.5).rgb * ao + bloom) * uExposure)
+            );
+            float lB = luma(rgbB);
+            mapped = (lB < lMin || lB > lMax) ? rgbA : rgbB;
         }
     }
 
-    vec3 mapped = acesToneMap(hdr * uExposure);
-
     // Subtle cinematic vignette (stronger at high speed)
-    float vig = 1.0 - dist2 * (0.45 + uSpeedFactor * 0.45);
-    mapped *= clamp(vig, 0.35, 1.0);
+    float vig = 1.0 - dist2 * (0.42 + uSpeedFactor * 0.45);
+    mapped *= clamp(vig, 0.38, 1.0);
 
     // Gamma encode sRGB
-    mapped = pow(mapped, vec3(1.0 / 2.2));
+    mapped = pow(max(mapped, vec3(0.0)), vec3(1.0 / 2.2));
     FragColor = vec4(mapped, 1.0);
 }
 )GLSL";
@@ -586,6 +650,10 @@ bool PBRRenderer::initFramebuffers(int w, int h) {
     gl::FramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, m_shadowTexArray, 0, 0);
     glDrawBuffer(GL_NONE);
     glReadBuffer(GL_NONE);
+    if (gl::CheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+        std::cerr << "[PBRRenderer] Shadow FBO incomplete!\n";
+        return false;
+    }
 
     // 2. HDR Scene FBO (RGBA16F + Depth24)
     gl::GenFramebuffers(1, &m_hdrFbo);
@@ -627,6 +695,10 @@ bool PBRRenderer::initFramebuffers(int w, int h) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     gl::FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_ssaoTex, 0);
+    if (gl::CheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+        std::cerr << "[PBRRenderer] SSAO FBO incomplete!\n";
+        return false;
+    }
 
     // 4. Bloom mip chain
     int bw = w / 2;
@@ -645,6 +717,10 @@ bool PBRRenderer::initFramebuffers(int w, int h) {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         gl::FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_bloomTexs[i], 0);
+        if (gl::CheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+            std::cerr << "[PBRRenderer] Bloom FBO " << i << " incomplete!\n";
+            return false;
+        }
         bw /= 2;
         bh /= 2;
     }
@@ -675,7 +751,7 @@ void PBRRenderer::resize(int width, int height) {
     initFramebuffers(m_width, m_height);
 }
 
-static GLuint uploadTex2D(int w, int h, const std::vector<uint8_t>& rgba) {
+static GLuint uploadTex2D(int w, int h, const std::vector<uint8_t>& rgba, float maxAniso) {
     GLuint tex = 0;
     glGenTextures(1, &tex);
     glBindTexture(GL_TEXTURE_2D, tex);
@@ -685,17 +761,28 @@ static GLuint uploadTex2D(int w, int h, const std::vector<uint8_t>& rgba) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    if (maxAniso > 1.0f) {
+        glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, maxAniso);
+    }
     return tex;
 }
 
 void PBRRenderer::initProceduralMaterials() {
+    float maxAniso = 1.0f;
+    glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &maxAniso);
+    if (glGetError() != GL_NO_ERROR || !std::isfinite(maxAniso)) {
+        maxAniso = 1.0f;
+    } else {
+        maxAniso = std::min(maxAniso, 8.0f);
+    }
+
     for (int i = 0; i < static_cast<int>(MaterialId::Count); ++i) {
         auto id = static_cast<MaterialId>(i);
         int res = (id == MaterialId::SolidColor) ? 8 : 256;
         auto set = ProceduralTextures::generateMaterial(id, res);
-        m_materials[i].albedo = uploadTex2D(set.width, set.height, set.albedoRGBA);
-        m_materials[i].normal = uploadTex2D(set.width, set.height, set.normalRGBA);
-        m_materials[i].orm    = uploadTex2D(set.width, set.height, set.ormRGBA);
+        m_materials[i].albedo = uploadTex2D(set.width, set.height, set.albedoRGBA, maxAniso);
+        m_materials[i].normal = uploadTex2D(set.width, set.height, set.normalRGBA, maxAniso);
+        m_materials[i].orm    = uploadTex2D(set.width, set.height, set.ormRGBA, maxAniso);
     }
 }
 
@@ -709,6 +796,14 @@ void PBRRenderer::destroy() {
         m = {};
     }
     if (m_emptyVao) { gl::DeleteVertexArrays(1, &m_emptyVao); m_emptyVao = 0; }
+    // Destroy all shaders BEFORE GLFW destroys the GL context!
+    m_shadowShader.destroy();
+    m_pbrShader.destroy();
+    m_skyShader.destroy();
+    m_ssaoShader.destroy();
+    m_bloomDownShader.destroy();
+    m_bloomUpShader.destroy();
+    m_postShader.destroy();
 }
 
 int PBRRenderer::uploadMesh(const MeshData& mesh, MaterialId mat, const glm::vec3& tint) {
@@ -716,6 +811,9 @@ int PBRRenderer::uploadMesh(const MeshData& mesh, MaterialId mat, const glm::vec
     gm.material = mat;
     gm.tint = tint;
     gm.indexCount = static_cast<uint32_t>(mesh.indices.size());
+    for (const auto& v : mesh.vertices) {
+        gm.localBounds.expand(v.position);
+    }
 
     gl::GenVertexArrays(1, &gm.vao);
     gl::GenBuffers(1, &gm.vbo);
@@ -794,24 +892,79 @@ void PBRRenderer::computeSunAndSky(float timeOfDay) {
 void PBRRenderer::computeCascadeMatrices(const glm::mat4& view, const glm::mat4& /*proj*/) {
     glm::vec3 center = m_camPos;
     const float extents[kShadowCascades] = {20.0f, 65.0f, 185.0f};
-    const float zRange[kShadowCascades]  = {75.0f, 150.0f, 260.0f};
+    const float zRange[kShadowCascades]  = {80.0f, 160.0f, 280.0f};
 
     glm::vec3 camForward = -glm::vec3(view[0][2], view[1][2], view[2][2]);
     camForward.y = 0.0f;
     camForward = safeNormalize(camForward, glm::vec3(0, 0, -1));
+    glm::vec3 lightUp = (std::abs(m_sunDir.y) > 0.95f) ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0);
 
     for (int i = 0; i < kShadowCascades; ++i) {
         float ext = extents[i];
         glm::vec3 focus = center + camForward * (ext * 0.45f);
-        // Texel snapping to prevent shadow shimmering
-        float texelWorld = (2.0f * ext) / static_cast<float>(kShadowResolution);
-        focus.x = std::floor(focus.x / texelWorld) * texelWorld;
-        focus.z = std::floor(focus.z / texelWorld) * texelWorld;
-
-        glm::mat4 lightView = glm::lookAt(focus + m_sunDir * (zRange[i] * 0.5f), focus, glm::vec3(0, 1, 0));
+        glm::mat4 lightView = glm::lookAt(focus + m_sunDir * (zRange[i] * 0.5f), focus, lightUp);
         glm::mat4 lightProj = glm::ortho(-ext, ext, -ext, ext, 1.0f, zRange[i] * 1.6f);
+        glm::mat4 shadowMat = lightProj * lightView;
+
+        // Exact light-space texel snapping eliminates shadow shimmering completely!
+        glm::vec4 shadowOrigin = shadowMat * glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+        shadowOrigin *= (static_cast<float>(kShadowResolution) * 0.5f);
+        glm::vec2 roundedOrigin = glm::round(glm::vec2(shadowOrigin.x, shadowOrigin.y));
+        glm::vec2 roundOffset = (roundedOrigin - glm::vec2(shadowOrigin.x, shadowOrigin.y)) * (2.0f / static_cast<float>(kShadowResolution));
+        lightProj[3][0] += roundOffset.x;
+        lightProj[3][1] += roundOffset.y;
+
         m_lightSpaceMats[i] = lightProj * lightView;
     }
+}
+
+void PBRRenderer::extractFrustumPlanes(const glm::mat4& vp) {
+    // Gribb-Hartmann frustum plane extraction (column-major GLM)
+    glm::vec4 row0(vp[0][0], vp[1][0], vp[2][0], vp[3][0]);
+    glm::vec4 row1(vp[0][1], vp[1][1], vp[2][1], vp[3][1]);
+    glm::vec4 row2(vp[0][2], vp[1][2], vp[2][2], vp[3][2]);
+    glm::vec4 row3(vp[0][3], vp[1][3], vp[2][3], vp[3][3]);
+
+    m_frustumPlanes[0] = row3 + row0; // Left
+    m_frustumPlanes[1] = row3 - row0; // Right
+    m_frustumPlanes[2] = row3 + row1; // Bottom
+    m_frustumPlanes[3] = row3 - row1; // Top
+    m_frustumPlanes[4] = row3 + row2; // Near
+    m_frustumPlanes[5] = row3 - row2; // Far
+
+    for (auto& p : m_frustumPlanes) {
+        float len = glm::length(glm::vec3(p));
+        if (len > 1e-6f) p /= len;
+    }
+}
+
+AABB PBRRenderer::transformAABB(const AABB& local, const glm::mat4& m) {
+    glm::vec3 center = local.center();
+    glm::vec3 halfExt = local.extent() * 0.5f;
+    glm::vec3 worldCenter = glm::vec3(m * glm::vec4(center, 1.0f));
+    glm::vec3 worldHalf(
+        std::abs(m[0][0]) * halfExt.x + std::abs(m[1][0]) * halfExt.y + std::abs(m[2][0]) * halfExt.z,
+        std::abs(m[0][1]) * halfExt.x + std::abs(m[1][1]) * halfExt.y + std::abs(m[2][1]) * halfExt.z,
+        std::abs(m[0][2]) * halfExt.x + std::abs(m[1][2]) * halfExt.y + std::abs(m[2][2]) * halfExt.z
+    );
+    AABB out;
+    out.min = worldCenter - worldHalf;
+    out.max = worldCenter + worldHalf;
+    return out;
+}
+
+bool PBRRenderer::isBoxInFrustum(const AABB& box) const {
+    for (const auto& p : m_frustumPlanes) {
+        glm::vec3 pv(
+            (p.x >= 0.0f) ? box.max.x : box.min.x,
+            (p.y >= 0.0f) ? box.max.y : box.min.y,
+            (p.z >= 0.0f) ? box.max.z : box.min.z
+        );
+        if (glm::dot(glm::vec3(p), pv) + p.w < 0.0f) {
+            return false;
+        }
+    }
+    return true;
 }
 
 void PBRRenderer::beginFrame(const glm::mat4& view, const glm::mat4& proj, const glm::vec3& camPos,
@@ -825,6 +978,7 @@ void PBRRenderer::beginFrame(const glm::mat4& view, const glm::mat4& proj, const
     m_drawQueue.clear();
     computeSunAndSky(settings.timeOfDay);
     computeCascadeMatrices(view, proj);
+    extractFrustumPlanes(proj * view);
 }
 
 void PBRRenderer::submit(const DrawCommand& cmd) {
@@ -838,6 +992,14 @@ void PBRRenderer::setPointLights(const std::vector<PointLight>& lights) {
 }
 
 void PBRRenderer::endFrame(ParticleSystem* particles) {
+    // Sort draw queue by (material, meshHandle) to minimize GL texture & VAO state changes!
+    std::sort(m_drawQueue.begin(), m_drawQueue.end(), [&](const DrawCommand& a, const DrawCommand& b) {
+        MaterialId ma = (a.materialOverride != MaterialId::Count) ? a.materialOverride : m_meshes[a.meshHandle].material;
+        MaterialId mb = (b.materialOverride != MaterialId::Count) ? b.materialOverride : m_meshes[b.meshHandle].material;
+        if (ma != mb) return static_cast<int>(ma) < static_cast<int>(mb);
+        return a.meshHandle < b.meshHandle;
+    });
+
     // ------------------------------------------------------------------------
     // Pass 1: Cascaded Shadow Maps
     // ------------------------------------------------------------------------
@@ -852,11 +1014,15 @@ void PBRRenderer::endFrame(ParticleSystem* particles) {
             gl::FramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, m_shadowTexArray, 0, c);
             glClear(GL_DEPTH_BUFFER_BIT);
             m_shadowShader.setMat4("uLightSpace", m_lightSpaceMats[c]);
+            GLuint boundVao = 0;
             for (const auto& cmd : m_drawQueue) {
                 if (!cmd.castShadow) continue;
                 const auto& gm = m_meshes[cmd.meshHandle];
                 m_shadowShader.setMat4("uModel", cmd.model);
-                gl::BindVertexArray(gm.vao);
+                if (gm.vao != boundVao) {
+                    gl::BindVertexArray(gm.vao);
+                    boundVao = gm.vao;
+                }
                 glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(gm.indexCount), GL_UNSIGNED_INT, nullptr);
             }
         }
@@ -885,29 +1051,29 @@ void PBRRenderer::endFrame(ParticleSystem* particles) {
     m_pbrShader.setFloat("uNightFactor", m_nightFactor);
     m_pbrShader.setInt("uEnableShadows", m_settings.enableShadows ? 1 : 0);
     m_pbrShader.setVec3("uCascadeSplits", {m_cascadeSplits[0], m_cascadeSplits[1], m_cascadeSplits[2]});
+    m_pbrShader.setMat4Array("uLightSpace[0]", kShadowCascades, m_lightSpaceMats.data());
 
-    for (int c = 0; c < kShadowCascades; ++c) {
-        std::string uname = "uLightSpace[" + std::to_string(c) + "]";
-        m_pbrShader.setMat4(uname.c_str(), m_lightSpaceMats[c]);
-    }
-
-    // Select up to 16 nearest point lights to camera
-    std::vector<std::pair<float, int>> lightOrder;
-    lightOrder.reserve(m_pointLights.size());
+    // Select up to 16 nearest point lights to camera (zero allocations via reused buffer + partial_sort!)
+    m_lightOrder.clear();
+    m_lightOrder.reserve(m_pointLights.size());
     for (size_t i = 0; i < m_pointLights.size(); ++i) {
-        float d2 = glm::dot(m_pointLights[i].position - m_camPos, m_pointLights[i].position - m_camPos);
-        lightOrder.push_back({d2, static_cast<int>(i)});
+        glm::vec3 diff = m_pointLights[i].position - m_camPos;
+        m_lightOrder.push_back({glm::dot(diff, diff), static_cast<int>(i)});
     }
-    std::sort(lightOrder.begin(), lightOrder.end());
-    int activeLights = std::min(static_cast<int>(lightOrder.size()), kMaxPointLights);
+    int activeLights = std::min(static_cast<int>(m_lightOrder.size()), kMaxPointLights);
+    if (activeLights > 0 && m_lightOrder.size() > static_cast<size_t>(activeLights)) {
+        std::partial_sort(m_lightOrder.begin(), m_lightOrder.begin() + activeLights, m_lightOrder.end());
+    }
     m_pbrShader.setInt("uPointLightCount", activeLights);
     float nightBoost = lerpf(0.25f, 1.35f, m_nightFactor);
     for (int i = 0; i < activeLights; ++i) {
-        const auto& pl = m_pointLights[lightOrder[i].second];
-        std::string posName = "uPointLightPosRad[" + std::to_string(i) + "]";
-        std::string colName = "uPointLightColInt[" + std::to_string(i) + "]";
-        m_pbrShader.setVec4(posName.c_str(), glm::vec4(pl.position, pl.radius));
-        m_pbrShader.setVec4(colName.c_str(), glm::vec4(pl.color, pl.intensity * nightBoost));
+        const auto& pl = m_pointLights[m_lightOrder[i].second];
+        m_lightPosRadBuf[i] = glm::vec4(pl.position, pl.radius);
+        m_lightColIntBuf[i] = glm::vec4(pl.color, pl.intensity * nightBoost);
+    }
+    if (activeLights > 0) {
+        m_pbrShader.setVec4Array("uPointLightPosRad[0]", activeLights, m_lightPosRadBuf.data());
+        m_pbrShader.setVec4Array("uPointLightColInt[0]", activeLights, m_lightColIntBuf.data());
     }
 
     gl::ActiveTexture(GL_TEXTURE3);
@@ -918,8 +1084,20 @@ void PBRRenderer::endFrame(ParticleSystem* particles) {
     m_pbrShader.setInt("uShadowMaps", 3);
 
     MaterialId boundMat = MaterialId::Count;
+    GLuint boundVao = 0;
+    int visibleDraws = 0;
+    int culledDraws = 0;
+    const glm::mat3 identityMat3(1.0f);
+
     for (const auto& cmd : m_drawQueue) {
         const auto& gm = m_meshes[cmd.meshHandle];
+        AABB worldBox = (cmd.model == glm::mat4(1.0f)) ? gm.localBounds : transformAABB(gm.localBounds, cmd.model);
+        if (!isBoxInFrustum(worldBox)) {
+            culledDraws++;
+            continue;
+        }
+        visibleDraws++;
+
         MaterialId mat = (cmd.materialOverride != MaterialId::Count) ? cmd.materialOverride : gm.material;
         if (mat != boundMat) {
             boundMat = mat;
@@ -929,15 +1107,22 @@ void PBRRenderer::endFrame(ParticleSystem* particles) {
             gl::ActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, mt.orm);
         }
         m_pbrShader.setMat4("uModel", cmd.model);
+        glm::mat3 normalMat = (cmd.model == glm::mat4(1.0f)) ? identityMat3 : glm::mat3(glm::inverseTranspose(cmd.model));
+        m_pbrShader.setMat3("uNormalMatrix", normalMat);
         m_pbrShader.setVec3("uTint", gm.tint * cmd.tint);
         m_pbrShader.setVec3("uEmissiveColor", cmd.emissiveColor);
         m_pbrShader.setFloat("uEmissiveStrength", cmd.emissiveStrength);
 
-        gl::BindVertexArray(gm.vao);
+        if (gm.vao != boundVao) {
+            gl::BindVertexArray(gm.vao);
+            boundVao = gm.vao;
+        }
         glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(gm.indexCount), GL_UNSIGNED_INT, nullptr);
     }
+    m_lastVisibleDraws = visibleDraws;
+    m_lastCulledDraws = culledDraws;
 
-    // Draw Atmospheric Sky Dome at far plane (depth test LEQUAL)
+    // Draw Atmospheric Sky Dome + Shimmering Ocean Horizon at exact far plane (depth test LEQUAL)
     glDepthFunc(GL_LEQUAL);
     glDisable(GL_CULL_FACE);
     m_skyShader.use();
@@ -961,7 +1146,7 @@ void PBRRenderer::endFrame(ParticleSystem* particles) {
     glDisable(GL_DEPTH_TEST);
 
     // ------------------------------------------------------------------------
-    // Pass 3: Half-Res SSAO
+    // Pass 3: Half-Res Jittered SSAO
     // ------------------------------------------------------------------------
     if (m_settings.enableSSAO) {
         int sw = std::max(m_width / 2, 16);
@@ -973,6 +1158,7 @@ void PBRRenderer::endFrame(ParticleSystem* particles) {
         glBindTexture(GL_TEXTURE_2D, m_hdrDepthTex);
         m_ssaoShader.setInt("uDepthTex", 0);
         m_ssaoShader.setVec2("uTexelSize", {1.0f / static_cast<float>(sw), 1.0f / static_cast<float>(sh)});
+        m_ssaoShader.setVec2("uNearFar", {0.15f, 850.0f});
         gl::BindVertexArray(m_emptyVao);
         glDrawArrays(GL_TRIANGLES, 0, 3);
     }
@@ -1015,7 +1201,7 @@ void PBRRenderer::endFrame(ParticleSystem* particles) {
     }
 
     // ------------------------------------------------------------------------
-    // Pass 5: ACES Tone Mapping + Chromatic Aberration + Vignette + FXAA
+    // Pass 5: ACES Tone Mapping + Chromatic Aberration + Vignette + Directional FXAA
     // ------------------------------------------------------------------------
     gl::BindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(0, 0, m_width, m_height);

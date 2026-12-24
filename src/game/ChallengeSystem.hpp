@@ -25,7 +25,8 @@ class ChallengeSystem {
 public:
     void init(const PlayerProfile& profile);
     void startMode(GameMode mode);
-    void update(float dt, const glm::vec3& skaterPos, float peakAir, float grindDist,
+    // Returns true if a collectible was just picked up this frame
+    bool update(float dt, const glm::vec3& skaterPos, float peakAir, float grindDist,
                 const TrickSystem& tricks, WorldData& world, PlayerProfile& profile);
 
     GameMode mode() const { return m_mode; }

@@ -39,6 +39,7 @@ PFN_glUniform3f Uniform3f = nullptr;
 PFN_glUniform4f Uniform4f = nullptr;
 PFN_glUniform3fv Uniform3fv = nullptr;
 PFN_glUniform4fv Uniform4fv = nullptr;
+PFN_glUniformMatrix3fv UniformMatrix3fv = nullptr;
 PFN_glUniformMatrix4fv UniformMatrix4fv = nullptr;
 
 PFN_glActiveTexture ActiveTexture = nullptr;
@@ -106,6 +107,7 @@ bool loadFunctions() {
     ok &= loadProc(Uniform4f, "glUniform4f");
     ok &= loadProc(Uniform3fv, "glUniform3fv");
     ok &= loadProc(Uniform4fv, "glUniform4fv");
+    ok &= loadProc(UniformMatrix3fv, "glUniformMatrix3fv");
     ok &= loadProc(UniformMatrix4fv, "glUniformMatrix4fv");
 
     ok &= loadProc(ActiveTexture, "glActiveTexture");

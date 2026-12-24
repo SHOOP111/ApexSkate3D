@@ -17,6 +17,7 @@ struct HudActions {
     int teleportDistrictIndex = -1;
     bool restartRun = false;
     bool startTwoMinuteMode = false;
+    bool startSkateHunt = false;
     bool startFreeSkate = false;
     bool toggleReplay = false;
     bool togglePause = false;
@@ -28,6 +29,10 @@ class HudOverlay {
 public:
     bool init(GLFWwindow* window);
     void shutdown();
+
+    void toggleControls() { m_showControls = !m_showControls; }
+    bool wantsMouseCapture() const;
+    bool wantsKeyboardCapture() const;
 
     HudActions render(const SkatePhysics& physics,
                       const TrickSystem& tricks,

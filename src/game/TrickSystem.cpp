@@ -1,6 +1,7 @@
 #include "game/TrickSystem.hpp"
 #include "core/MathUtils.hpp"
 #include <algorithm>
+#include <cmath>
 #include <sstream>
 
 namespace apex {
@@ -16,9 +17,20 @@ void TrickSystem::resetSession() {
     m_repeatCount.clear();
     m_latestTrickName.clear();
     m_banners.clear();
+    m_recentBankedScore = 0;
+    m_recentBankedTricks = 0;
+}
+
+void TrickSystem::pushBanner(const std::string& text, int64_t points, bool isBail, bool isGap, bool isSpecial, float duration) {
+    constexpr size_t kMaxBanners = 5;
+    if (m_banners.size() >= kMaxBanners) {
+        m_banners.erase(m_banners.begin());
+    }
+    m_banners.push_back({m_nextBannerId++, text, points, isBail, isGap, isSpecial, duration});
 }
 
 void TrickSystem::update(float dt) {
+    if (!std::isfinite(dt) || dt <= 0.0f) return;
     // Slowly decay Apex Flow when not actively comboing
     if (m_comboTricks.empty() && m_apexFlow > 0.0f) {
         m_apexFlow = std::max(0.0f, m_apexFlow - dt * 2.2f);
@@ -54,12 +66,12 @@ void TrickSystem::addTrick(const std::string& name, int basePoints, TrickCategor
     m_apexFlow = clampf(m_apexFlow + flowGain, 0.0f, 100.0f);
 
     if (isSpecial) {
-        m_banners.push_back({"SPECIAL: " + displayName, static_cast<int64_t>(pts), false, false, true, 2.5f});
+        pushBanner("SPECIAL: " + displayName, static_cast<int64_t>(pts), false, false, true, 2.5f);
     }
 }
 
 void TrickSystem::addContinuousPoints(float pointsPerSec, float dt) {
-    if (m_multiplier == 0) return;
+    if (m_multiplier == 0 || !std::isfinite(dt) || dt <= 0.0f) return;
     m_comboBasePoints += static_cast<double>(pointsPerSec) * static_cast<double>(dt);
     m_apexFlow = clampf(m_apexFlow + dt * 6.5f, 0.0f, 100.0f);
 }
@@ -78,9 +90,19 @@ void TrickSystem::applyAirSpinBonus(int spinDegrees, bool frontside) {
     }
 }
 
+void TrickSystem::applyAirHeightBonus(float peakAirMeters) {
+    if (peakAirMeters >= 13.0f) {
+        addTrick("Skyline Mega Air", 1800, TrickCategory::Air, false, true);
+    } else if (peakAirMeters >= 8.0f) {
+        addTrick("Huge Vert Air", 950, TrickCategory::Air);
+    } else if (peakAirMeters >= 4.5f) {
+        addTrick("Big Air", 450, TrickCategory::Air);
+    }
+}
+
 void TrickSystem::triggerGap(const std::string& gapName, int bonusPoints) {
     addTrick("GAP: " + gapName, bonusPoints, TrickCategory::Gap);
-    m_banners.push_back({gapName, bonusPoints, false, true, false, 3.0f});
+    pushBanner(gapName, bonusPoints, false, true, false, 3.0f);
 }
 
 int64_t TrickSystem::bankCombo(bool cleanLanding) {
@@ -89,13 +111,15 @@ int64_t TrickSystem::bankCombo(bool cleanLanding) {
     int64_t awarded = static_cast<int64_t>(m_comboBasePoints * cleanMult) * m_multiplier;
     m_totalScore += awarded;
     m_tricksLanded += m_multiplier;
+    m_recentBankedScore += awarded;
+    m_recentBankedTricks += m_multiplier;
     if (awarded > m_bestCombo) m_bestCombo = awarded;
 
     std::string msg = cleanLanding ? "CLEAN COMBO!" : "COMBO LANDED!";
     if (awarded >= 25000) msg = "LEGENDARY APEX COMBO!";
     else if (awarded >= 10000) msg = "INSANE COMBO!";
 
-    m_banners.push_back({msg, awarded, false, false, awarded >= 25000, 2.8f});
+    pushBanner(msg, awarded, false, false, awarded >= 25000, 2.8f);
 
     m_comboTricks.clear();
     m_repeatCount.clear();
@@ -104,10 +128,19 @@ int64_t TrickSystem::bankCombo(bool cleanLanding) {
     return awarded;
 }
 
+bool TrickSystem::consumeRecentBank(int64_t& outScore, int& outTrickCount) {
+    if (m_recentBankedScore <= 0 && m_recentBankedTricks <= 0) return false;
+    outScore = m_recentBankedScore;
+    outTrickCount = m_recentBankedTricks;
+    m_recentBankedScore = 0;
+    m_recentBankedTricks = 0;
+    return true;
+}
+
 void TrickSystem::bailCombo() {
     if (!m_comboTricks.empty()) {
         int64_t lost = currentComboTotal();
-        m_banners.push_back({"BAILED!", -lost, true, false, false, 2.5f});
+        pushBanner("BAILED!", -lost, true, false, false, 2.5f);
     }
     m_comboTricks.clear();
     m_repeatCount.clear();

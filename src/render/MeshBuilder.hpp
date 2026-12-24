@@ -57,6 +57,12 @@ MeshData createSkateDeck(float length = 0.82f, float width = 0.215f, float thick
 // Ground plane with subdivided grid for large open world
 MeshData createGroundPlane(float sizeX, float sizeZ, float uvTileSize = 4.0f, const glm::vec3& color = glm::vec3(1.0f));
 
+// Volcano / Pyramid skate obstacle (flat top platform with sloped 4-sided banks)
+MeshData createVolcano(float baseWidth, float baseDepth, float topWidth, float topDepth, float height, const glm::vec3& color = glm::vec3(1.0f));
+
+// Faceted octahedron / diamond for collectibles
+MeshData createDiamond(float radius, float height, const glm::vec3& color = glm::vec3(1.0f));
+
 } // namespace MeshBuilder
 
 } // namespace apex

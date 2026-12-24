@@ -12,8 +12,9 @@ void SkaterModel::initMeshes(PBRRenderer& renderer) {
     m_torsoMesh   = renderer.uploadMesh(MeshBuilder::createCapsule(0.16f, 0.56f, 14), MaterialId::SolidColor);
     m_limbMesh    = renderer.uploadMesh(MeshBuilder::createCapsule(0.068f, 0.42f, 10), MaterialId::SolidColor);
     m_headMesh    = renderer.uploadMesh(MeshBuilder::createSphere(0.135f, 12, 16), MaterialId::SolidColor);
-    m_shoeMesh    = renderer.uploadMesh(MeshBuilder::createBox({0.11f, 0.07f, 0.25f}), MaterialId::SolidColor);
-    m_capBrimMesh = renderer.uploadMesh(MeshBuilder::createBox({0.18f, 0.025f, 0.14f}), MaterialId::SolidColor);
+    m_shoeMesh       = renderer.uploadMesh(MeshBuilder::createBox({0.11f, 0.07f, 0.25f}), MaterialId::SolidColor);
+    m_capBrimMesh    = renderer.uploadMesh(MeshBuilder::createBox({0.18f, 0.025f, 0.14f}), MaterialId::SolidColor);
+    m_shadowDiscMesh = renderer.uploadMesh(MeshBuilder::createCylinder(0.45f, 0.45f, 0.008f, 16), MaterialId::SolidColor);
 }
 
 SkaterPoseSnapshot SkaterModel::captureFromPhysics(const SkatePhysics& phys, bool apexReady) {
@@ -181,6 +182,22 @@ void SkaterModel::submitDrawCalls(PBRRenderer& renderer, const SkaterPoseSnapsho
 
         glm::mat4 shoe = glm::translate(shin, glm::vec3(0.0f, -0.22f, 0.05f));
         renderer.submit({m_shoeMesh, shoe, MaterialId::SolidColor, custom.shoeColor});
+    }
+
+    // ------------------------------------------------------------------------
+    // 3. Projected Ground Landing Shadow Disc (helps judge exact landing spot!)
+    // ------------------------------------------------------------------------
+    if (pose.hasGroundShadow && pose.state == SkaterState::Airborne) {
+        float hAbove = std::max(0.0f, pose.position.y - pose.groundShadowY);
+        float scale = clampf(1.0f - hAbove * 0.04f, 0.35f, 1.0f);
+        glm::mat4 shMat = glm::translate(glm::mat4(1.0f), glm::vec3(pose.position.x, pose.groundShadowY, pose.position.z));
+        shMat = glm::scale(shMat, glm::vec3(scale, 1.0f, scale * 1.35f));
+        DrawCommand shCmd;
+        shCmd.meshHandle = m_shadowDiscMesh;
+        shCmd.model = shMat;
+        shCmd.tint = glm::vec3(0.05f, 0.05f, 0.06f);
+        shCmd.castShadow = false;
+        renderer.submit(shCmd);
     }
 }
 

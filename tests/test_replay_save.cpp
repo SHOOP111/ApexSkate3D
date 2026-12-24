@@ -26,6 +26,14 @@ TEST(ReplaySystemTest, RingBufferRecordsWrapsAndScrubs) {
     // Newest frame should be #89
     replay.setScrubNormalized(1.0f);
     EXPECT_NEAR(replay.currentFrame().pose.position.x, 89.0f, 1e-4f);
+
+    // Mid-frame slow-motion interpolation
+    replay.setScrubNormalized(0.0f);
+    replay.setPlaybackSpeed(0.5f);
+    replay.setPaused(false);
+    replay.updatePlayback(1.0f / 60.0f); // advances cursor by 0.5 frames
+    ReplayFrame interp = replay.interpolatedFrame();
+    EXPECT_NEAR(interp.pose.position.x, 30.5f, 0.05f);
 }
 
 TEST(ProfileSaveTest, JsonRoundTripPreservesAllFields) {
@@ -41,6 +49,7 @@ TEST(ProfileSaveTest, JsonRoundTripPreservesAllFields) {
     orig.customization.goofyStance = true;
     orig.graphics.timeOfDay = 22.5f;
     orig.graphics.wetness = 0.75f;
+    orig.graphics.enableCameraShake = false;
 
     std::string serialized = orig.toJsonString();
 
@@ -57,6 +66,13 @@ TEST(ProfileSaveTest, JsonRoundTripPreservesAllFields) {
     EXPECT_TRUE(loaded.customization.goofyStance);
     EXPECT_NEAR(loaded.graphics.timeOfDay, 22.5f, 1e-3f);
     EXPECT_NEAR(loaded.graphics.wetness, 0.75f, 1e-3f);
+    EXPECT_FALSE(loaded.graphics.enableCameraShake);
+
+    // Malformed / out-of-range JSON must sanitize without crashing
+    PlayerProfile sanitized;
+    ASSERT_TRUE(sanitized.fromJsonString(R"({"skaterName":123,"graphics":{"fovDegrees":999.0,"wetness":-5.0}})"));
+    EXPECT_LE(sanitized.graphics.fovDegrees, 110.0f);
+    EXPECT_GE(sanitized.graphics.wetness, 0.0f);
 }
 
 TEST(ChallengeSystemTest, UnlocksChallengesAndCollectibles) {
@@ -72,7 +88,8 @@ TEST(ChallengeSystemTest, UnlocksChallengesAndCollectibles) {
 
     // Stand right on top of letter_S
     glm::vec3 letterSPos = world.collectibles[0].position - glm::vec3(0, 0.9f, 0);
-    cs.update(1.0f, letterSPos, 8.0f, 25.0f, tricks, world, profile);
+    bool pickedUp = cs.update(1.0f, letterSPos, 8.0f, 25.0f, tricks, world, profile);
+    EXPECT_TRUE(pickedUp);
 
     EXPECT_EQ(cs.collectedSkateLetters(), 1);
     EXPECT_EQ(profile.completedChallenges.count("combo_10k"), 1u);
@@ -80,4 +97,23 @@ TEST(ChallengeSystemTest, UnlocksChallengesAndCollectibles) {
     EXPECT_EQ(profile.completedChallenges.count("big_air_6m"), 1u);
     EXPECT_EQ(profile.completedChallenges.count("long_grind"), 1u);
     EXPECT_STREQ(cs.medalForScore(160000), "APEX PLATINUM");
+}
+
+TEST(ChallengeSystemTest, SkateHuntFinishesWhenAllLettersCollected) {
+    PlayerProfile profile;
+    ChallengeSystem cs;
+    cs.init(profile);
+    cs.startMode(GameMode::SkateHunt);
+
+    WorldData world = WorldGenerator::generateSunsetBayMetropolis();
+    TrickSystem tricks;
+
+    for (const auto& c : world.collectibles) {
+        if (c.type == CollectibleType::SkateLetter) {
+            cs.update(0.1f, c.position - glm::vec3(0, 0.9f, 0), 0.0f, 0.0f, tricks, world, profile);
+        }
+    }
+    EXPECT_EQ(cs.collectedSkateLetters(), 5);
+    EXPECT_TRUE(cs.isRunFinished());
+    EXPECT_EQ(profile.completedChallenges.count("skate_letters"), 1u);
 }

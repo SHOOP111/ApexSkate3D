@@ -29,10 +29,11 @@ public:
 
     void setPaused(bool p) { m_paused = p; }
     bool isPaused() const { return m_paused; }
-    void setPlaybackSpeed(float s) { m_playbackSpeed = s; }
+    void setPlaybackSpeed(float s);
     float playbackSpeed() const { return m_playbackSpeed; }
 
     const ReplayFrame& currentFrame() const;
+    ReplayFrame interpolatedFrame() const;
     size_t frameCount() const { return m_frames.size(); }
 
 private:

@@ -45,6 +45,14 @@ void HudOverlay::shutdown() {
     }
 }
 
+bool HudOverlay::wantsMouseCapture() const {
+    return m_initialized && ImGui::GetIO().WantCaptureMouse;
+}
+
+bool HudOverlay::wantsKeyboardCapture() const {
+    return m_initialized && ImGui::GetIO().WantCaptureKeyboard;
+}
+
 HudActions HudOverlay::render(const SkatePhysics& physics,
                               const TrickSystem& tricks,
                               const ChallengeSystem& challenges,
@@ -108,6 +116,8 @@ void HudOverlay::drawGameplayHud(const SkatePhysics& physics,
             int secs = static_cast<int>(std::ceil(challenges.timeRemaining()));
             ImGui::TextColored(secs <= 15 ? ImVec4(1, 0.25f, 0.25f, 1) : ImVec4(0.3f, 0.95f, 1.0f, 1),
                                "2-MIN ATTACK: %02d:%02d", secs / 60, secs % 60);
+        } else if (challenges.mode() == GameMode::SkateHunt) {
+            ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.2f, 1.0f), "MODE: S-K-A-T-E HUNT");
         }
 
         // Apex Flow special meter
@@ -123,8 +133,28 @@ void HudOverlay::drawGameplayHud(const SkatePhysics& physics,
         ImGui::Text("S-K-A-T-E: ");
         for (int i = 0; i < 5; ++i) {
             ImGui::SameLine(0, 6);
-            bool got = (i < static_cast<int>(world.collectibles.size()) && world.collectibles[i].collected);
+            bool got = false;
+            for (const auto& c : world.collectibles) {
+                if (c.type == CollectibleType::SkateLetter && c.label == letters[i]) {
+                    got = c.collected;
+                    break;
+                }
+            }
             ImGui::TextColored(got ? ImVec4(1.0f, 0.85f, 0.15f, 1.0f) : ImVec4(0.4f, 0.42f, 0.46f, 1.0f), "%s", letters[i]);
+        }
+
+        int tapesFound = 0;
+        int tapesTotal = 0;
+        for (const auto& c : world.collectibles) {
+            if (c.type == CollectibleType::GoldenTape) {
+                ++tapesTotal;
+                if (c.collected) ++tapesFound;
+            }
+        }
+        if (tapesTotal > 0) {
+            ImGui::SameLine(0, 12);
+            ImGui::TextColored(tapesFound == tapesTotal ? ImVec4(1.0f, 0.85f, 0.2f, 1.0f) : ImVec4(0.75f, 0.78f, 0.85f, 1.0f),
+                               "Tapes: %d/%d", tapesFound, tapesTotal);
         }
     }
     ImGui::End();
@@ -138,15 +168,23 @@ void HudOverlay::drawGameplayHud(const SkatePhysics& physics,
         ImGui::SetWindowFontScale(1.35f);
         ImGui::Text("%.1f KM/H", physics.speedKmh());
         ImGui::SetWindowFontScale(1.0f);
-        ImGui::Text("Stance: %s", physics.isSwitchStance() ? "SWITCH" : "REGULAR");
+        ImGui::Text("Stance [Tab]: %s", physics.isSwitchStance() ? "SWITCH" : "REGULAR");
         ImGui::Text("Camera [C]: %s", camera.modeName());
+        if (physics.state() == SkaterState::Wallride) {
+            ImGui::TextColored(ImVec4(0.35f, 0.95f, 1.0f, 1.0f), "STATE: WALLRIDE!");
+        } else if (physics.state() == SkaterState::Grinding) {
+            ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.22f, 1.0f), "STATE: GRINDING [J: Switch]");
+        } else if (physics.state() == SkaterState::Manual) {
+            ImGui::TextColored(ImVec4(0.45f, 0.9f, 1.0f, 1.0f), "STATE: MANUAL [M: Exit]");
+        }
         if (m_showControls) {
             ImGui::Separator();
             ImGui::TextDisabled("W/S: Push/Brake | A/D: Carve/Spin");
-            ImGui::TextDisabled("Space: Hold+Release Ollie");
-            ImGui::TextDisabled("J: Flip | K: Grab | L: Grind");
-            ImGui::TextDisabled("M: Manual | Shift: Powerslide");
-            ImGui::TextDisabled("Q/E: Spin | R: Replay | Esc: Menu");
+            ImGui::TextDisabled("Space: Hold+Release Ollie/Wallie");
+            ImGui::TextDisabled("J: Flip/Switch Grind | K: Grab | L: Grind");
+            ImGui::TextDisabled("M: Manual | F: Revert | Shift: Slide");
+            ImGui::TextDisabled("Q/E: Spin | 1-6: Districts | R: Replay");
+            ImGui::TextDisabled("H: Hide Help | Esc: Command Center");
         }
     }
     ImGui::End();
@@ -178,7 +216,7 @@ void HudOverlay::drawGameplayHud(const SkatePhysics& physics,
     for (const auto& b : tricks.banners()) {
         ImGui::SetNextWindowPos(ImVec2(W * 0.5f, bannerY), ImGuiCond_Always, ImVec2(0.5f, 0.0f));
         ImGui::SetNextWindowBgAlpha(0.75f);
-        std::string wid = "##Banner" + b.text + std::to_string(b.points);
+        std::string wid = "##Banner" + std::to_string(b.id);
         if (ImGui::Begin(wid.c_str(), nullptr, hudFlags)) {
             ImVec4 col(0.35f, 1.0f, 0.55f, 1.0f);
             if (b.isBail) col = ImVec4(1.0f, 0.25f, 0.22f, 1.0f);
@@ -198,20 +236,35 @@ void HudOverlay::drawGameplayHud(const SkatePhysics& physics,
     }
 
     // ------------------------------------------------------------------------
-    // Balance Arc Meter (Grinding = horizontal, Manual = vertical)
+    // Balance Arc Meter (Grinding = horizontal, Manual = vertical) & Ollie Charge
     // ------------------------------------------------------------------------
     if (physics.state() == SkaterState::Grinding) {
         drawBalanceMeter(physics.balanceValue(), false);
     } else if (physics.state() == SkaterState::Manual) {
         drawBalanceMeter(physics.balanceValue(), true);
     }
+    if (physics.ollieCharge() > 0.05f) {
+        ImDrawList* dl = ImGui::GetBackgroundDrawList();
+        float cx = W * 0.5f;
+        float cy = H * 0.74f;
+        float halfW = 64.0f;
+        float frac = clampf(physics.ollieCharge(), 0.0f, 1.0f);
+        dl->AddRectFilled({cx - halfW, cy - 5.0f}, {cx + halfW, cy + 5.0f}, IM_COL32(15, 20, 30, 200), 4.0f);
+        ImU32 fillCol = (frac > 0.85f) ? IM_COL32(255, 215, 50, 245) : IM_COL32(60, 225, 255, 235);
+        dl->AddRectFilled({cx - halfW + 2.0f, cy - 3.0f},
+                          {cx - halfW + 2.0f + (halfW * 2.0f - 4.0f) * frac, cy + 3.0f}, fillCol, 3.0f);
+    }
 
-    // 2-Minute Attack Finish Overlay
+    // Mode Finish Overlay (2-Minute Attack or S-K-A-T-E Hunt)
     if (challenges.isRunFinished()) {
         ImGui::SetNextWindowPos(ImVec2(W * 0.5f, H * 0.4f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
         if (ImGui::Begin("##RunFinish", nullptr, hudFlags)) {
             ImGui::SetWindowFontScale(1.8f);
-            ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.2f, 1.0f), "RUN COMPLETE!");
+            if (challenges.mode() == GameMode::SkateHunt) {
+                ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.2f, 1.0f), "S-K-A-T-E COMPLETE!");
+            } else {
+                ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.2f, 1.0f), "RUN COMPLETE!");
+            }
             ImGui::Text("FINAL SCORE: %lld", static_cast<long long>(tricks.totalScore()));
             ImGui::Text("RANK: %s", challenges.medalForScore(tricks.totalScore()));
             ImGui::SetWindowFontScale(1.0f);
@@ -290,11 +343,13 @@ void HudOverlay::drawPauseMenu(const WorldData& world,
             // 1. Districts & Modes
             if (ImGui::BeginTabItem("World & Modes")) {
                 ImGui::Text("Game Modes:");
-                if (ImGui::Button("Free Skate Session", ImVec2(200, 34))) actions.startFreeSkate = true;
+                if (ImGui::Button("Free Skate", ImVec2(145, 34))) actions.startFreeSkate = true;
                 ImGui::SameLine();
-                if (ImGui::Button("2-Minute Score Attack", ImVec2(200, 34))) actions.startTwoMinuteMode = true;
+                if (ImGui::Button("2-Min Attack", ImVec2(145, 34))) actions.startTwoMinuteMode = true;
                 ImGui::SameLine();
-                if (ImGui::Button("Enter Replay [R]", ImVec2(180, 34))) actions.toggleReplay = true;
+                if (ImGui::Button("S-K-A-T-E Hunt", ImVec2(145, 34))) actions.startSkateHunt = true;
+                ImGui::SameLine();
+                if (ImGui::Button("Replay [R]", ImVec2(135, 34))) actions.toggleReplay = true;
 
                 ImGui::Separator();
                 ImGui::Text("Fast-Travel to Sunset Bay Districts:");
@@ -330,6 +385,7 @@ void HudOverlay::drawPauseMenu(const WorldData& world,
                 ImGui::Checkbox("HDR Bloom", &g.enableBloom);
                 ImGui::Checkbox("SSAO", &g.enableSSAO);
                 ImGui::Checkbox("FXAA Anti-Aliasing", &g.enableFXAA);
+                ImGui::Checkbox("Impact Camera Shake", &g.enableCameraShake);
                 ImGui::Separator();
                 ImGui::SliderFloat("Master Volume", &g.masterVolume, 0.0f, 1.0f);
                 ImGui::Checkbox("Procedural Synthwave Soundtrack", &g.enableMusic);
@@ -359,11 +415,14 @@ void HudOverlay::drawPauseMenu(const WorldData& world,
 
             // 4. Challenges & Career Stats
             if (ImGui::BeginTabItem("Career & Goals")) {
-                ImGui::Text("Best Single Combo: %lld", static_cast<long long>(profile.bestSingleCombo));
-                ImGui::Text("Best 2-Min Score:  %lld", static_cast<long long>(profile.bestTwoMinuteScore));
-                ImGui::Text("Highest Air:       %.1f m", profile.highestAirMeters);
-                ImGui::Text("Longest Grind:     %.1f m", profile.longestGrindMeters);
-                ImGui::Text("Gaps Discovered:   %zu", profile.discoveredGaps.size());
+                ImGui::Text("Total Career Score: %lld", static_cast<long long>(profile.totalCareerScore));
+                ImGui::Text("Total Tricks Landed: %d", profile.totalTricksLanded);
+                ImGui::Text("Distance Skated:    %.2f km", profile.totalDistanceMeters * 0.001f);
+                ImGui::Text("Best Single Combo:  %lld", static_cast<long long>(profile.bestSingleCombo));
+                ImGui::Text("Best 2-Min Score:   %lld", static_cast<long long>(profile.bestTwoMinuteScore));
+                ImGui::Text("Highest Air:        %.1f m", profile.highestAirMeters);
+                ImGui::Text("Longest Grind:      %.1f m", profile.longestGrindMeters);
+                ImGui::Text("Gaps Discovered:    %zu / %zu", profile.discoveredGaps.size(), world.gaps.size());
                 ImGui::Separator();
                 for (const auto& g : challenges.goals()) {
                     ImGui::TextColored(g.completed ? ImVec4(0.3f, 1.0f, 0.45f, 1.0f) : ImVec4(0.85f, 0.85f, 0.88f, 1.0f),
