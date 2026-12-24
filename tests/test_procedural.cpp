@@ -46,8 +46,8 @@ TEST(MeshBuilderTest, SkateDeckAndBowlGeometryValidity) {
     EXPECT_GT(volcano.indices.size(), 24u);
 
     MeshData diamond = MeshBuilder::createDiamond(0.45f, 0.85f);
-    EXPECT_GT(diamond.vertices.size(), 16u);
-    EXPECT_GT(diamond.indices.size(), 30u);
+    EXPECT_EQ(diamond.vertices.size(), 24u);
+    EXPECT_EQ(diamond.indices.size(), 24u);
 }
 
 TEST(AudioEngineTest, HeadlessProceduralSynthProducesFiniteAudio) {

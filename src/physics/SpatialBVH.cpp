@@ -207,8 +207,10 @@ RayHit SpatialBVH::raycast(const glm::vec3& origin, const glm::vec3& dir, float 
     RayHit best;
     best.distance = maxDist;
     if (m_nodes.empty() || maxDist <= 0.0f || !isFiniteVec3(origin) || !isFiniteVec3(dir)) return best;
+    float dirLenSq = glm::dot(dir, dir);
+    if (dirLenSq < 1e-12f) return best;
 
-    glm::vec3 d = safeNormalize(dir, glm::vec3(0, -1, 0));
+    glm::vec3 d = dir * (1.0f / std::sqrt(dirLenSq));
     glm::vec3 invDir(
         std::abs(d.x) > 1e-8f ? 1.0f / d.x : (d.x >= 0.0f ? 1e30f : -1e30f),
         std::abs(d.y) > 1e-8f ? 1.0f / d.y : (d.y >= 0.0f ? 1e30f : -1e30f),

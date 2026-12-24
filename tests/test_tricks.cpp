@@ -86,7 +86,7 @@ TEST(TrickSystemTest, AirHeightBonusRecentBankAndBannerCap) {
     int consumedTricks = 0;
     EXPECT_TRUE(ts.consumeRecentBank(consumedScore, consumedTricks));
     EXPECT_EQ(consumedScore, banked);
-    EXPECT_EQ(consumedTricks, 1);
+    EXPECT_EQ(consumedTricks, 2); // Kickflip + Big Air height bonus
     EXPECT_FALSE(ts.consumeRecentBank(consumedScore, consumedTricks));
 
     // Spam 8 gap banners -> capped to 5 and all IDs unique

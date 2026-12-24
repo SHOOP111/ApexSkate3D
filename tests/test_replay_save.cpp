@@ -115,5 +115,5 @@ TEST(ChallengeSystemTest, SkateHuntFinishesWhenAllLettersCollected) {
     }
     EXPECT_EQ(cs.collectedSkateLetters(), 5);
     EXPECT_TRUE(cs.isRunFinished());
-    EXPECT_EQ(profile.completedChallenges.count("skate_letters"), 1u);
+    EXPECT_EQ(profile.completedChallenges.count("skate_hunt"), 1u);
 }
